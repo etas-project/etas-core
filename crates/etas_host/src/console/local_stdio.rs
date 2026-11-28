@@ -9,6 +9,7 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::{ActionInstance, ExecutionBudget, HostError, HostErrorCode, HostRequestId};
 
+use super::terminal;
 use super::{ConsoleClient, ConsoleOperation, ConsoleRequest, ConsoleResponse, ConsoleResult};
 
 #[derive(Clone, Debug)]
@@ -25,8 +26,9 @@ struct ConsoleInputBroker {
 struct ConsoleInputState {
     buffered: String,
     receiver: mpsc::Receiver<ConsoleInputEvent>,
-    requests: Option<mpsc::Sender<()>>,
+    requests: Option<mpsc::Sender<InputClaim>>,
     pending: bool,
+
     eof: bool,
 }
 
@@ -36,6 +38,11 @@ enum ConsoleInputEvent {
     Eof,
     Failed(String),
 }
+
+#[cfg(target_os = "linux")]
+type InputClaim = Option<terminal::linux::Claim>;
+#[cfg(not(target_os = "linux"))]
+type InputClaim = ();
 
 static PROCESS_STDIN: OnceLock<Arc<ConsoleInputBroker>> = OnceLock::new();
 
@@ -96,6 +103,12 @@ impl LocalStdioClient {
         Self::require_console_authority(&request)?;
         request.budget.check_time()?;
         let result = match request.operation {
+            ConsoleOperation::IsTerminal(stream) => {
+                ConsoleResult::IsTerminal(terminal::is_terminal(&stream)?)
+            }
+            ConsoleOperation::Terminal(call) => {
+                return terminal::execute(call, request.id, operation, &request.budget).await;
+            }
             ConsoleOperation::ReadAllStdin => ConsoleResult::Input(
                 self.input
                     .read(&request.budget, request.id, true, operation)
@@ -156,7 +169,7 @@ impl ConsoleInputBroker {
         if let Err(error) = std::thread::Builder::new()
             .name("etas-console-stdin".into())
             .spawn(move || {
-                while demand.blocking_recv().is_some() {
+                while let Some(_claim) = demand.blocking_recv() {
                     let mut line = String::new();
                     match read_line(&mut line) {
                         Ok(0) => {
@@ -190,7 +203,7 @@ impl ConsoleInputBroker {
 
     fn new(
         receiver: mpsc::Receiver<ConsoleInputEvent>,
-        requests: Option<mpsc::Sender<()>>,
+        requests: Option<mpsc::Sender<InputClaim>>,
     ) -> Self {
         Self {
             state: Mutex::new(ConsoleInputState {
@@ -198,6 +211,7 @@ impl ConsoleInputBroker {
                 receiver,
                 requests,
                 pending: false,
+
                 eof: false,
             }),
         }
@@ -233,6 +247,8 @@ impl ConsoleInputBroker {
 
     async fn read_serialized(&self, all: bool) -> Result<String, HostError> {
         // One operation owns input; dropping its future releases the async lock.
+        #[cfg(target_os = "linux")]
+        let _claim = terminal::linux::console_claim(0)?;
         let mut state = self.state.lock().await;
         loop {
             if !all && let Some(end) = state.buffered.find('\n') {
@@ -259,8 +275,12 @@ impl ConsoleInputState {
         }
         if !self.pending {
             if let Some(requests) = &self.requests {
+                #[cfg(target_os = "linux")]
+                let claim = terminal::linux::console_claim(0)?;
+                #[cfg(not(target_os = "linux"))]
+                let claim = ();
                 requests
-                    .try_send(())
+                    .try_send(claim)
                     .map_err(|error| stdin_error(error.to_string()))?;
             }
             // Retain the in-flight read across cancellation of its async consumer.
@@ -273,6 +293,7 @@ impl ConsoleInputState {
             )
         })?;
         self.pending = false;
+
         if matches!(event, ConsoleInputEvent::Eof) {
             self.eof = true;
         }
@@ -303,6 +324,11 @@ async fn write_output_async(
 }
 
 fn write_output(stream: OutputStream, text: String, newline: bool) -> Result<(), HostError> {
+    #[cfg(target_os = "linux")]
+    let _claim = terminal::linux::console_claim(match stream {
+        OutputStream::Stdout => 1,
+        OutputStream::Stderr => 2,
+    })?;
     let result = match stream {
         OutputStream::Stdout => {
             let mut output = std::io::stdout().lock();
@@ -346,6 +372,10 @@ fn console_deadline_exceeded(request_id: HostRequestId) -> HostError {
 
 fn console_action(operation: &ConsoleOperation) -> ActionInstance {
     let action = match operation {
+        ConsoleOperation::IsTerminal(_) => "is_terminal",
+        ConsoleOperation::Terminal(call) => {
+            return ActionInstance::new("Terminal", call.action(), Vec::new());
+        }
         ConsoleOperation::ReadAllStdin => "stdin_read_all",
         ConsoleOperation::ReadLineStdin => "stdin_read_line",
         ConsoleOperation::WriteStdout { .. } => "stdout_write",

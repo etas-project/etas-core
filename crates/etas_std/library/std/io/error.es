@@ -2,6 +2,7 @@ module std.io;
 
 public enum IOError {
     Eof,
+    Busy,
     Interrupted,
     PermissionDenied,
     InvalidUtf8,

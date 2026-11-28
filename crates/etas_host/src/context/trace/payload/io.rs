@@ -12,6 +12,18 @@ use super::{HostTraceRequest, option, record, variant};
 impl HostTraceRequest for ConsoleRequest {
     fn trace_payload(&self) -> HostTracePayload {
         let (action, operation) = match &self.operation {
+            ConsoleOperation::IsTerminal(stream) => (
+                "Console.is_terminal",
+                variant(&format!("{stream:?}"), Vec::new()),
+            ),
+            ConsoleOperation::Terminal(call) => {
+                return HostTracePayload::new("terminal", format!("Terminal.{}", call.action()))
+                    .with_field(
+                        "request",
+                        HostValue::String(call.fingerprint()),
+                        HostTraceFieldSensitivity::Sensitive,
+                    );
+            }
             ConsoleOperation::ReadAllStdin => (
                 "Console.stdin_read_all",
                 variant("ReadAllStdin", Vec::new()),

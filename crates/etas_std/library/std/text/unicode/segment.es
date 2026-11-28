@@ -2,61 +2,18 @@ module std.text.unicode;
 
 enum Gcb { Other, CR, LF, Control, L, V, T, LV, LVT, Extend, ZWJ, SpacingMark, Prepend, RegionalIndicator, }
 enum Incb { None, Consonant, Extend, Linker, }
-type GraphemeRange = { start: u32, end: u32, kind: Gcb };
-type IndicRange = { start: u32, end: u32, kind: Incb };
 type GraphemeProperties = { kind: Gcb, indic: Incb, pictographic: bool };
 type GraphemeData = {};
 
 let GRAPHEME_DATA = GraphemeData {};
 
 impl GraphemeData {
-    flow grapheme(self, code: u32) -> Gcb ![] {
-        if code >= 44032 && code < 55204 {
-            return if (code - 44032) % 28 == 0 { Gcb.LV } else { Gcb.LVT };
-        }
-        var low: usize = 0;
-        var high = GRAPHEME_RANGES.length;
-        while low < high {
-            let middle = low + (high - low) / 2;
-            let range = GRAPHEME_RANGES.get(middle).unwrap();
-            if code < range.start { high = middle; }
-            else if code > range.end { low = middle + 1; }
-            else { return range.kind; }
-        }
-        return Gcb.Other;
-    }
-
-    flow indic(self, code: u32) -> Incb ![] {
-        var low: usize = 0;
-        var high = INDIC_RANGES.length;
-        while low < high {
-            let middle = low + (high - low) / 2;
-            let range = INDIC_RANGES.get(middle).unwrap();
-            if code < range.start { high = middle; }
-            else if code > range.end { low = middle + 1; }
-            else { return range.kind; }
-        }
-        return Incb.None;
-    }
-
-    flow pictographic(self, code: u32) -> bool ![] {
-        var low: usize = 0;
-        var high = PICTOGRAPHIC_RANGES.length;
-        while low < high {
-            let middle = low + (high - low) / 2;
-            let (start, end) = PICTOGRAPHIC_RANGES.get(middle).unwrap();
-            if code < start { high = middle; }
-            else if code > end { low = middle + 1; }
-            else { return true; }
-        }
-        return false;
-    }
-
     flow properties(self, scalar: char) -> GraphemeProperties ![] {
         let code = scalar.to_u32();
-        return GraphemeProperties {
-            kind= self.grapheme(code), indic= self.indic(code), pictographic= self.pictographic(code),
-        };
+        let index = usize { bits= code.bits } / 256 * 2;
+        let page = (GRAPHEME_INDEX.get(index).unwrap().bits - 48) * 32 + (GRAPHEME_INDEX.get(index + 1).unwrap().bits - 48);
+        let value = GRAPHEME_PAGES.get(usize { bits= page }).unwrap().get(usize { bits= code.bits % 256 }).unwrap().bits - 48;
+        return GRAPHEME_PROPERTIES.get(usize { bits= value }).unwrap();
     }
 }
 

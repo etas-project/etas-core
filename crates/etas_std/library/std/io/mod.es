@@ -23,3 +23,9 @@ public flow eprint(text: string) -> unit ![Error<IOError>] {
 public flow eprintln(text: string) -> unit ![Error<IOError>] {
     perform std.effects.Console.stderr_write(text + "\n");
 }
+
+public enum StandardStream { Stdin, Stdout, Stderr, }
+
+public flow is_terminal(stream: StandardStream) -> bool ![Error<IOError>] {
+    return perform std.effects.Console.is_terminal(stream);
+}

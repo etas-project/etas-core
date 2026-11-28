@@ -224,7 +224,11 @@ impl StdExecutionRole {
                 &["std.task.Scheduler"]
             }
             Self::ScopeEnter => &["std.task.Scope"],
-            Self::ResourceScope => &["std.resource.Scope", "std.agent.session.LeaseScope"],
+            Self::ResourceScope => &[
+                "std.resource.Scope",
+                "std.agent.session.LeaseScope",
+                "std.terminal.SuspensionScope",
+            ],
             Self::AgentWithBody => &["std.compiler.AgentDef"],
             Self::CallableWithBody => &["std.compiler.CallableDef"],
             Self::MessageContextCapture | Self::MessageContextRecord => {

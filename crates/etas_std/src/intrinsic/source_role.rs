@@ -100,10 +100,11 @@ pub enum StdSourceRole {
     NativeTrusted,
     NativeUntrusted,
     NativeByteStream,
+    EffectTerminal,
 }
 
 impl StdSourceRole {
-    pub const ALL: [Self; 112] = [
+    pub const ALL: [Self; 113] = [
         Self::Money,
         Self::Limit,
         Self::Primitive(StdPrimitiveType::Bool),
@@ -198,6 +199,7 @@ impl StdSourceRole {
         Self::NativeStack,
         Self::EffectApproval,
         Self::EffectBrowser,
+        Self::EffectTerminal,
         Self::EffectClock,
         Self::EffectCode,
         Self::EffectNet,
@@ -314,6 +316,7 @@ impl StdSourceRole {
             Self::NativeStack => "std.collections.Stack",
             Self::EffectApproval => "std.effects.Approval",
             Self::EffectBrowser => "std.effects.Browser",
+            Self::EffectTerminal => "std.effects.Terminal",
             Self::EffectClock => "std.effects.Clock",
             Self::EffectCode => "std.effects.Code",
             Self::EffectNet => "std.effects.Net",
@@ -337,7 +340,7 @@ impl StdSourceRole {
 
     /// Only these identities have native Effect execution semantics. Ordinary
     /// std types are collected from source, rather than predeclared here.
-    pub const EXECUTION_EFFECTS: [Self; 19] = [
+    pub const EXECUTION_EFFECTS: [Self; 20] = [
         Self::EffectAgentic,
         Self::EffectNetwork,
         Self::EffectFileIO,
@@ -352,6 +355,7 @@ impl StdSourceRole {
         Self::EffectAsync,
         Self::EffectApproval,
         Self::EffectBrowser,
+        Self::EffectTerminal,
         Self::EffectClock,
         Self::EffectCode,
         Self::EffectNet,
@@ -387,7 +391,7 @@ impl StdSourceRole {
             Self::NativeQueue => &[Type],
             Self::NativeStack => &[Type],
             Self::EffectApproval => &[],
-            Self::EffectBrowser => &[],
+            Self::EffectBrowser | Self::EffectTerminal => &[],
             Self::EffectClock => &[],
             Self::EffectCode => &[],
             Self::EffectNet => &[],
@@ -632,6 +636,8 @@ impl StdSourceRole {
             Self::EffectAsync => (28, true, R::TaskScheduler),
             Self::EffectApproval => (5, false, R::Approval),
             Self::EffectBrowser => (26, false, R::Network),
+            // Service transport only. Each takeover request carries its own Terminal grant.
+            Self::EffectTerminal => (29, false, R::Console),
             Self::EffectClock => (21, false, R::Time),
             Self::EffectCode => (27, false, R::Compiler),
             Self::EffectNet => (22, false, R::Network),

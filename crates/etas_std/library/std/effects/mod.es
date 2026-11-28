@@ -22,6 +22,8 @@ public effect FileIO;
 @std.role("std.effects.Console")
 public effect Console extends FileIO {
     @default_handler
+    action is_terminal(stream: std.io.StandardStream) -> bool ![Error<std.io.IOError>];
+    @default_handler
     action stdin_read_line() -> string ![Error<std.io.IOError>];
     @default_handler
     action stdin_read_all() -> string ![Error<std.io.IOError>];
@@ -120,4 +122,24 @@ public effect Fs extends FileIO {
     action remove_file<R ~ Region>(path: WorkspacePath<R>) -> unit ![Error<std.fs.IOError>];
     @default_handler
     action remove_dir<R ~ Region>(path: WorkspacePath<R>) -> unit ![Error<std.fs.IOError>];
+}
+
+@std.role("std.effects.Terminal")
+public effect Terminal extends FileIO {
+    @default_handler
+    action open(options: std.terminal.TerminalOptions) -> std.terminal.TerminalSession ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action close(session: std.terminal.TerminalSession) -> unit ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action size(session: std.terminal.TerminalSession) -> std.terminal.TerminalSize ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action capabilities(session: std.terminal.TerminalSession) -> std.terminal.TerminalCapabilities ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action configure(session: std.terminal.TerminalSession, modes: std.terminal.TerminalModes) -> unit ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action read_event(session: std.terminal.TerminalSession, timeout: Option<std.runtime.time.Duration>) -> Option<std.terminal.TerminalEvent> ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action write(session: std.terminal.TerminalSession, data: bytes) -> unit ![Error<std.terminal.TerminalError>];
+    @default_handler
+    action flush(session: std.terminal.TerminalSession) -> unit ![Error<std.terminal.TerminalError>];
 }
