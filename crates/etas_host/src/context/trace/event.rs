@@ -14,6 +14,7 @@ pub enum TraceEvent {
         started_at_unix_micros: u64,
     },
     HostRequestFinished {
+        pty: Option<PtyTraceResult>,
         command_isolation: Option<crate::CommandIsolationReport>,
         id: HostRequestId,
         outcome: HostOutcome,
@@ -25,6 +26,19 @@ pub enum TraceEvent {
         metadata: HostTraceMetadata,
         trace: TraceContext,
     },
+}
+
+/// Public outcome fields for one terminal request. Raw bytes never enter this type.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct PtyTraceResult {
+    pub session: Option<String>,
+    pub result: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

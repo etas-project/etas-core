@@ -39,6 +39,7 @@ pub struct CommandProcessRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandProcessOperation {
+    Pty(PtyOperation),
     Start {
         argv: Vec<String>,
         env: Vec<(String, String)>,
@@ -72,6 +73,9 @@ pub struct CommandProcessResponse {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandProcessPayload {
+    PtyHandle { id: String },
+    PtyEvent(PtyEvent),
+    PtyRead(PtyReadDelivery),
     Handle { id: String },
     Event(CommandProcessEvent),
     Unit,
@@ -93,3 +97,99 @@ pub enum CommandProcessEvent {
         stderr: Vec<u8>,
     },
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PtySize {
+    pub cols: usize,
+    pub rows: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PtyOperation {
+    Start {
+        argv: Vec<String>,
+        env: Vec<(String, String)>,
+        cwd: Option<WorkspacePathRef>,
+        stdin: Option<Vec<u8>>,
+        size: PtySize,
+        profile: String,
+        /// Checked selector provenance carried for interpreter Handler matching.
+        selector: Option<Vec<String>>,
+    },
+    Read {
+        process: String,
+        max_bytes: usize,
+    },
+    Write {
+        process: String,
+        bytes: Vec<u8>,
+    },
+    Resize {
+        process: String,
+        size: PtySize,
+    },
+    Stop {
+        process: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PtyExitStatus {
+    Code(i32),
+    Signal(i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PtyEvent {
+    Output(Vec<u8>),
+    Exited(PtyExitStatus),
+    Stopped,
+}
+
+/// Receipt for a scoped read between host completion and interpreter delivery.
+/// Until commit, the prefix stays in the queue and the session's reader slot
+/// is reserved. Dropping an undelivered receipt leaves the bytes untouched.
+#[derive(Clone)]
+pub struct PtyReadDelivery(std::sync::Arc<ReadDelivery>);
+
+struct ReadDelivery {
+    event: PtyEvent,
+    commit: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl PtyReadDelivery {
+    pub(crate) fn new(bytes: Vec<u8>, commit: impl FnOnce() + Send + 'static) -> Self {
+        Self(std::sync::Arc::new(ReadDelivery {
+            event: PtyEvent::Output(bytes),
+            commit: std::sync::Mutex::new(Some(Box::new(commit))),
+        }))
+    }
+
+    pub fn event(&self) -> &PtyEvent {
+        &self.0.event
+    }
+
+    pub fn commit(&self) {
+        if let Some(commit) = self.0.commit.lock().expect("PTY read delivery").take() {
+            commit();
+        }
+    }
+}
+
+impl std::fmt::Debug for PtyReadDelivery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let PtyEvent::Output(bytes) = self.event() else {
+            unreachable!()
+        };
+        f.debug_struct("PtyReadDelivery")
+            .field("byte_count", &bytes.len())
+            .finish()
+    }
+}
+
+impl PartialEq for PtyReadDelivery {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.event == other.0.event
+    }
+}
+impl Eq for PtyReadDelivery {}

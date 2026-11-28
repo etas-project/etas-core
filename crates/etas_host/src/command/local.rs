@@ -4,6 +4,7 @@ mod descriptors;
 mod output;
 mod process;
 mod process_tree;
+mod pty;
 mod supervisor;
 
 use std::{future::Future, pin::Pin, process::Stdio};
@@ -81,6 +82,7 @@ pub struct LocalCommandClient {
     policy: CommandExecutionPolicy,
     regions: WorkspaceRegionRegistry,
     processes: CommandProcessRegistry,
+    ptys: pty::Registry,
 }
 
 impl LocalCommandClient {
@@ -93,6 +95,7 @@ impl LocalCommandClient {
             policy,
             regions: WorkspaceRegionRegistry::default(),
             processes: CommandProcessRegistry::default(),
+            ptys: pty::Registry::default(),
         }
     }
 
@@ -101,6 +104,7 @@ impl LocalCommandClient {
             policy: CommandExecutionPolicy::default(),
             regions,
             processes: CommandProcessRegistry::default(),
+            ptys: pty::Registry::default(),
         }
     }
 
@@ -199,7 +203,26 @@ impl LocalCommandClient {
             operation.signal().check()?;
         }
         request.budget.check_time()?;
+        if let CommandProcessOperation::Pty(pty) = request.operation {
+            let (payload, isolation) = self
+                .ptys
+                .execute(
+                    pty,
+                    &request.authority,
+                    &request.budget,
+                    &self.regions,
+                    self.policy,
+                    operation,
+                )
+                .await?;
+            return Ok(CommandProcessResponse {
+                id: request.id,
+                result: Ok(payload),
+                isolation,
+            });
+        }
         let action_name = match &request.operation {
+            CommandProcessOperation::Pty(_) => unreachable!(),
             CommandProcessOperation::Start { .. } => "start",
             CommandProcessOperation::Reconnect { .. } => "reconnect",
             CommandProcessOperation::Read { .. } => "read",
@@ -219,6 +242,7 @@ impl LocalCommandClient {
         }
         let mut response_isolation = None;
         let result = match request.operation {
+            CommandProcessOperation::Pty(_) => unreachable!(),
             CommandProcessOperation::Start { argv, env, cwd } => {
                 let program = argv.first().ok_or_else(|| {
                     HostError::new(
@@ -299,6 +323,12 @@ impl LocalCommandClient {
         request: CommandProcessRequest,
         operation: &crate::execution::OperationContext,
     ) -> Result<CommandProcessResponse, HostError> {
+        if matches!(request.operation, CommandProcessOperation::Pty(_)) {
+            // PTY operations borrow a slot in the caller future. Dropping it
+            // releases that slot immediately. The separate resource registration
+            // owns the child supervisor and remains live through cleanup.
+            return self.execute_process_local(request, Some(operation)).await;
+        }
         let client = self.clone();
         operation
             .supervise(move |context| async move {

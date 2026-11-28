@@ -39,7 +39,8 @@ pub use clock::{ClockObservation, ClockOperation, ClockRequest, ClockResponse};
 pub use command::{
     CommandClient, CommandExecutionPolicy, CommandOutput, CommandProcessClient,
     CommandProcessEvent, CommandProcessOperation, CommandProcessPayload, CommandProcessRequest,
-    CommandProcessResponse, CommandRequest, CommandResponse, LocalCommandClient,
+    CommandProcessResponse, CommandRequest, CommandResponse, LocalCommandClient, PtyEvent,
+    PtyExitStatus, PtyOperation, PtyReadDelivery, PtySize,
 };
 pub use context::{
     ActionArgPattern, ActionInstance, ActionPattern, ApprovalDecision, ApprovalGrant,

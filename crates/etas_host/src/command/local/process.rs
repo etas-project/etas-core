@@ -535,7 +535,7 @@ fn cancelled_read() -> HostError {
     )
 }
 
-fn process_id() -> Result<String, HostError> {
+pub(super) fn process_id() -> Result<String, HostError> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|error| {
         HostError::new(

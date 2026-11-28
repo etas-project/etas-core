@@ -206,6 +206,7 @@ impl HostTraceRequest for CommandRequest {
 impl HostTraceRequest for CommandProcessRequest {
     fn trace_payload(&self) -> HostTracePayload {
         let (action, operation) = match &self.operation {
+            CommandProcessOperation::Pty(operation) => return pty_payload(operation),
             CommandProcessOperation::Start { argv, env, cwd } => (
                 "Command.start",
                 variant(
@@ -261,6 +262,60 @@ impl HostTraceRequest for CommandProcessRequest {
             operation,
             HostTraceFieldSensitivity::Sensitive,
         )
+    }
+}
+
+fn pty_payload(op: &crate::PtyOperation) -> HostTracePayload {
+    use crate::PtyOperation;
+    use HostTraceFieldSensitivity::{Public, Secret};
+    let session = |action, id: &str| {
+        HostTracePayload::new("pty", action).with_field(
+            "session",
+            HostValue::String(id.into()),
+            Public,
+        )
+    };
+    let dimensions = |payload: HostTracePayload, size: &crate::PtySize| {
+        payload
+            .with_field("cols", HostValue::UInt(size.cols as u128), Public)
+            .with_field("rows", HostValue::UInt(size.rows as u128), Public)
+    };
+    match op {
+        PtyOperation::Start {
+            argv,
+            env,
+            cwd,
+            stdin,
+            size,
+            profile,
+            ..
+        } => dimensions(HostTracePayload::new("pty", "Command.start_pty"), size).with_field(
+            "command",
+            record([
+                ("argv", super::strings(argv)),
+                (
+                    "env",
+                    HostValue::Record(
+                        env.iter()
+                            .map(|(key, val)| (key.clone(), HostValue::String(val.clone())))
+                            .collect(),
+                    ),
+                ),
+                ("cwd", option(cwd.as_ref().map(workspace_path))),
+                ("stdin", option(stdin.clone().map(HostValue::Bytes))),
+                ("sandbox", HostValue::String(profile.clone())),
+            ]),
+            Secret,
+        ),
+        PtyOperation::Read { process, max_bytes } => session("Command.read_pty", process)
+            .with_field("max_bytes", HostValue::UInt(*max_bytes as u128), Public),
+        PtyOperation::Write { process, bytes } => session("Command.write_pty", process)
+            .with_field("bytes", HostValue::UInt(bytes.len() as u128), Public)
+            .with_field("input", HostValue::Bytes(bytes.clone()), Secret),
+        PtyOperation::Resize { process, size } => {
+            dimensions(session("Command.resize_pty", process), size)
+        }
+        PtyOperation::Stop { process } => session("Command.stop_pty", process),
     }
 }
 

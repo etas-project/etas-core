@@ -29,6 +29,24 @@ public type CommandHandle = {
 
 public type CommandResult = { exit_code: i32, stdout: bytes, stderr: bytes };
 
+public type PtySize = { cols: usize, rows: usize };
+public type PtyError = { code: string, message: string };
+
+// Only the host can create this value. Copies of the handle share its cursor.
+type PtyProcessState;
+public type PtyHandle = { private process: PtyProcessState };
+
+public enum ExitStatus {
+    Code(i32),
+    Signal(i32),
+}
+
+public enum PtyEvent {
+    Output(bytes),
+    Exited(ExitStatus),
+    Stopped,
+}
+
 impl Command {
     public flow new(program: string, args: Array<string>) -> Command ![] {
         if program == "" { std.core.abort("command program must not be empty"); }
@@ -93,4 +111,26 @@ public flow run(command: Command, sandbox: std.host.sandbox.SandboxProfile = std
 
 public flow start(command: Command, sandbox: std.host.sandbox.SandboxProfile) -> CommandHandle ![] {
     return perform std.effects.Command.start(command, sandbox);
+}
+
+public flow start_pty(command: Command, sandbox: std.host.sandbox.SandboxProfile, size: PtySize) -> PtyHandle ![Error<PtyError>] {
+    return perform std.effects.Command.start_pty(command, sandbox, size);
+}
+
+impl PtyHandle {
+    public flow read(self, max_bytes: usize) -> PtyEvent ![Error<PtyError>] {
+        return perform std.effects.Command.read_pty(self, max_bytes);
+    }
+
+    public flow write(self, data: bytes) -> unit ![Error<PtyError>] {
+        perform std.effects.Command.write_pty(self, data);
+    }
+
+    public flow resize(self, size: PtySize) -> unit ![Error<PtyError>] {
+        perform std.effects.Command.resize_pty(self, size);
+    }
+
+    public flow stop(self) -> unit ![Error<PtyError>] {
+        perform std.effects.Command.stop_pty(self);
+    }
 }
