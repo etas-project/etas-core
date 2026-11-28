@@ -117,6 +117,8 @@ pub struct ModelOptions {
     pub attempt_policy: ModelAttemptPolicy,
     pub temperature: Option<f32>,
     pub max_output_tokens: Option<u64>,
+    /// Per-request input plus output usage, independent of the run token ledger.
+    pub max_context_tokens: Option<u64>,
     pub metadata: Vec<(String, HostValue)>,
 }
 

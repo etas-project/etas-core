@@ -717,6 +717,7 @@ mod tests {
                 attempt_policy: Default::default(),
                 temperature: None,
                 max_output_tokens: Some(64),
+                max_context_tokens: None,
                 metadata: Vec::new(),
             },
             authority: AuthorityContext {

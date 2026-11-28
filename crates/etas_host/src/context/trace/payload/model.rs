@@ -67,6 +67,14 @@ impl HostTraceRequest for ModelRequest {
                                 .map(|value| HostValue::UInt(value as u128)),
                         ),
                     ),
+                    (
+                        "max_context_tokens",
+                        option(
+                            self.options
+                                .max_context_tokens
+                                .map(|value| HostValue::UInt(value as u128)),
+                        ),
+                    ),
                     ("metadata", HostValue::Record(self.options.metadata.clone())),
                 ]),
                 HostTraceFieldSensitivity::Sensitive,
