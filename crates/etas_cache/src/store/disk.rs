@@ -322,10 +322,17 @@ impl DiskArtifactStore {
             self.telemetry.borrow_mut().record_miss(&options.key);
             return Ok(None);
         }
-        if let Err(error) = self.touch(&options.key) {
-            if !is_lock_contention(&error) {
-                return Err(error);
-            }
+        // Recency only participates in eviction when a size budget is active.
+        if (self.policy.budget.max_project_bytes.is_some()
+            || self
+                .policy
+                .budget
+                .namespace_budget(options.key.namespace.as_str())
+                .is_some())
+            && let Err(error) = self.touch(&options.key)
+            && !is_lock_contention(&error)
+        {
+            return Err(error);
         }
         self.telemetry.borrow_mut().record_hit(&options.key);
         Ok(Some(StoredArtifactBytes {
@@ -542,12 +549,11 @@ impl DiskArtifactStore {
             tmp.write_all(&header_len.to_le_bytes())?;
             tmp.write_all(&header_bytes)?;
             tmp.write_all(stored_payload)?;
-            tmp.sync_all()?;
+            // The hash-checked object is disposable after a crash.
         }
         match fs::hard_link(&tmp_path, &object_path) {
             Ok(()) => {
                 fs::remove_file(&tmp_path)?;
-                sync_directory(parent)?;
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 remove_file_if_exists(&tmp_path)?;
@@ -1168,11 +1174,6 @@ fn now_unix_seconds() -> CacheResult<u64> {
         .map_err(|error| {
             CacheError::Integrity(format!("system clock is before UNIX epoch: {error}"))
         })
-}
-
-fn sync_directory(path: &Path) -> CacheResult<()> {
-    File::open(path)?.sync_all()?;
-    Ok(())
 }
 
 fn remove_file_if_exists(path: &Path) -> CacheResult<bool> {
