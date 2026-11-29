@@ -3,7 +3,7 @@ use crate::execution::ExternalOutcome;
 use std::{
     collections::HashMap,
     fs::{File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Write},
     os::{
         fd::{AsRawFd, RawFd},
         unix::fs::OpenOptionsExt,
@@ -76,6 +76,7 @@ struct State {
     closed: bool,
     claim: Option<Claim>,
     decoder: Decoder,
+    input: BufReader<Arc<File>>,
     last_size: Option<(u16, u16)>,
     // DEC mode report: 1 set, 2 reset, 3 permanently set, 4 permanently reset.
     enabled: Vec<u16>,
@@ -83,6 +84,15 @@ struct State {
     cursor_changed: bool,
     restore_pending: bool,
     keyboard: bool,
+}
+impl State {
+    fn decode_buffered(&mut self) {
+        let consumed = self.decoder.feed_available(self.input.buffer());
+        self.input.consume(consumed);
+    }
+    fn fill_input(&mut self) -> io::Result<bool> {
+        self.input.fill_buf().map(|bytes| !bytes.is_empty())
+    }
 }
 // Probing temporarily disables canonical input. Restore the previous active
 // settings even if the operation future is dropped at its deadline.
@@ -115,7 +125,7 @@ impl Drop for ProbeInput<'_> {
     }
 }
 struct Session {
-    io: AsyncFd<File>,
+    io: AsyncFd<Arc<File>>,
     device: u32,
     original: libc::termios,
     probe_policy: ProbePolicy,
@@ -170,6 +180,8 @@ impl Session {
         let claim = Claim::acquire(id, true)?;
         let original = termios(file.as_raw_fd())?;
         let last_size = cells(file.as_raw_fd());
+        let file = Arc::new(file);
+        let input = BufReader::with_capacity(4096, Arc::clone(&file));
         let io = AsyncFd::new(file).map_err(|_| error("Unsupported"))?;
         let mut decoder = Decoder::new(options);
         if probe_policy == ProbePolicy::Vt {
@@ -187,6 +199,7 @@ impl Session {
                 closed: false,
                 claim: Some(claim),
                 decoder,
+                input,
                 last_size,
                 enabled: vec![],
                 changed_modes: vec![],
@@ -267,6 +280,25 @@ impl Session {
             .checked_add(timeout)
             .ok_or_else(|| error("InvalidInput"))?;
         loop {
+            {
+                let mut s = self.state.lock().unwrap();
+                if s.closed {
+                    return Err(error("Closed"));
+                }
+                // A probe owns the reader until its replies arrive. Decode through the
+                // last requested reply, leaving subsequent user input for read_event.
+                let State { decoder, input, .. } = &mut *s;
+                let complete = input.buffer().iter().position(|byte| {
+                    decoder.feed(std::slice::from_ref(byte));
+                    matches!(*byte, b'y' | b'u')
+                        && ids.iter().all(|id| decoder.replies.contains_key(id))
+                });
+                let consumed = complete.map_or(input.buffer().len(), |index| index + 1);
+                input.consume(consumed);
+                if complete.is_some() {
+                    break;
+                }
+            }
             let mut ready = tokio::select! {
                 biased;
                 _ = change.changed() => return Err(error("Closed")),
@@ -277,16 +309,10 @@ impl Session {
             if s.closed {
                 return Err(error("Closed"));
             }
-            let mut bytes = [0u8; 1024];
-            match ready.try_io(|io| io.get_ref().read(&mut bytes)) {
-                Ok(Ok(0)) => return Err(error("Eof")),
+            match ready.try_io(|_| s.fill_input()) {
+                Ok(Ok(false)) => return Err(error("Eof")),
                 Ok(Err(_)) => return Err(error("Io")),
-                Ok(Ok(n)) => {
-                    s.decoder.feed(&bytes[..n]);
-                    if ids.iter().all(|id| s.decoder.replies.contains_key(id)) {
-                        break;
-                    }
-                }
+                Ok(Ok(true)) => {}
                 Err(_) => continue,
             }
         }
@@ -519,21 +545,23 @@ impl Session {
             {
                 let mut s = self.state.lock().unwrap();
                 Self::status(&s)?;
-                if let Some(size) = cells(self.io.as_raw_fd())
+                if s.decoder.has_room()
+                    && let Some(size) = cells(self.io.as_raw_fd())
                     && s.last_size != Some(size)
                 {
                     s.last_size = Some(size);
                     s.decoder.push(Ok(tag("Resize", vec![size_value(size)])));
                 }
-                s.decoder.expire(now);
+                if s.decoder.has_room() {
+                    s.decoder.expire(now);
+                }
                 if let Some(v) = s.decoder.queue.front() {
                     return self.delivery(v.clone(), read, &mut s);
                 }
-                let mut bytes = [0u8; 4096];
-                match self.io.get_ref().read(&mut bytes) {
-                    Ok(0) => return Err(error("Eof")),
-                    Ok(n) => {
-                        s.decoder.feed(&bytes[..n]);
+                match s.fill_input() {
+                    Ok(false) => return Err(error("Eof")),
+                    Ok(true) => {
+                        s.decode_buffered();
                         if let Some(v) = s.decoder.queue.front() {
                             return self.delivery(v.clone(), read, &mut s);
                         }
@@ -591,7 +619,7 @@ impl Session {
                 if bytes.is_empty() {
                     return Ok(());
                 }
-                match self.io.get_ref().write(bytes) {
+                match self.io.get_ref().as_ref().write(bytes) {
                     Ok(0) => return Err(error("Io")),
                     Ok(n) => {
                         bytes = &bytes[n..];

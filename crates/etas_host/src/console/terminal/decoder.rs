@@ -59,6 +59,20 @@ impl Decoder {
             self.queue.push_back(event);
         }
     }
+    pub fn has_room(&self) -> bool {
+        self.queue.len() < self.options.queue_cap
+    }
+    // Each input byte produces at most one event. Stop at capacity and leave
+    // the unread suffix in the session's buffer for the next delivery.
+    pub fn feed_available(&mut self, input: &[u8]) -> usize {
+        let mut consumed = 0;
+        while consumed < input.len() && self.has_room() {
+            let count = (input.len() - consumed).min(self.options.queue_cap - self.queue.len());
+            self.feed(&input[consumed..consumed + count]);
+            consumed += count;
+        }
+        consumed
+    }
     // Every byte is consumed once. Paste delimiter lookbehind has fixed size.
     pub fn feed(&mut self, input: &[u8]) {
         for &byte in input {
@@ -380,9 +394,8 @@ fn report(bytes: Vec<u8>) -> V {
 mod tests {
     use super::*;
 
-    #[test]
-    fn fragmented_input_preserves_protocol_and_text_boundaries() {
-        let mut decoder = Decoder::new(Options {
+    fn options(queue_cap: usize) -> Options {
+        Options {
             controlling: false,
             modes: Modes {
                 raw: true,
@@ -397,8 +410,48 @@ mod tests {
             escape: Duration::from_millis(25),
             event_cap: 64,
             paste_cap: 64,
-            queue_cap: 8,
-        });
+            queue_cap,
+        }
+    }
+
+    #[test]
+    fn wheel_burst_preserves_every_event_and_the_following_click_and_key() {
+        let mut decoder = Decoder::new(options(256));
+        let mut burst = Vec::new();
+        let mut expected = Vec::new();
+        for n in 1..=400 {
+            let wheel = format!("\x1b[<65;{n};20M").into_bytes();
+            expected.push(report(wheel.clone()));
+            burst.extend(wheel);
+        }
+        let click = b"\x1b[<0;49;20M";
+        burst.extend(click);
+        burst.push(b'x');
+        expected.push(report(click.to_vec()));
+        expected.push(key(
+            tag("Char", vec![V::String("x".into())]),
+            0,
+            "Press",
+            Some("x".into()),
+        ));
+
+        let mut events = Vec::new();
+        for batch in burst.chunks(4096) {
+            let mut unread = batch;
+            while !unread.is_empty() {
+                let consumed = decoder.feed_available(unread);
+                assert!(consumed > 0);
+                assert!(decoder.queue.len() <= 256);
+                events.extend(decoder.queue.drain(..).map(Result::unwrap));
+                unread = &unread[consumed..];
+            }
+        }
+        assert_eq!(events, expected);
+    }
+
+    #[test]
+    fn fragmented_input_preserves_protocol_and_text_boundaries() {
+        let mut decoder = Decoder::new(options(8));
         decoder.pending_reports.insert(25);
         let bytes = "中\x1b[200~é\x1b[201~\x1b[<0;7;4M\x1b[I\x1b[?25;1$y\x1b[99~";
         for byte in bytes.bytes() {
