@@ -22,6 +22,13 @@ flow main(args: Array<string>) -> i32 ![] {
     std.core.assert(merged == [1, 2, 3]);
     std.core.assert(saved.build() == "Etas");
     std.core.assert(builder.build() == "Etas std");
+    builder.append_char('中');
+    let built = builder.build();
+    std.core.assert(builder.len_bytes() == 11 && builder.build() == built);
+    builder.clear();
+    std.core.assert(builder.is_empty() && built == "Etas std中" && saved.build() == "Etas");
+    std.core.assert(std.text.join(["", "中", ""], "│") == "│中│");
+    std.core.assert(std.text.concat(["", "e", "́", ""]) == "é");
     std.core.assert(single.iter().product() == 6.0);
     std.core.assert(double.iter().sum() == 4.0);
     std.core.assert(std.collections.top_k(values.iter(), 3) == [5, 4, 3]);

@@ -3,22 +3,26 @@ module std.text;
 import std.text.{TextError, char_count, chars};
 
 public flow concat(parts: Array<string>) -> string ![] {
-    var output = TextBuilder.new();
+    var output = "";
     for part in parts {
-        output.append(part);
+        output = output + part;
     }
-    return output.build();
+    return output;
 }
 
 public flow join(parts: Array<string>, separator: string) -> string ![] {
-    var output = TextBuilder.new();
+    if separator.length == 0 { return concat(parts); }
+    var output = "";
     var first = true;
     for part in parts {
-        if !first { output.append(separator); }
-        output.append(part);
-        first = false;
+        if first {
+            output = part;
+            first = false;
+        } else {
+            output = output + separator + part;
+        }
     }
-    return output.build();
+    return output;
 }
 
 public flow repeat(text: string, count: usize) -> string ![Error<TextError>] {
