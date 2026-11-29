@@ -2,6 +2,7 @@ use super::*;
 use std::collections::VecDeque;
 use tokio::time::Instant;
 
+#[derive(Clone)]
 enum State {
     Ground,
     Esc(Instant),
@@ -28,6 +29,25 @@ impl Decoder {
             pending_reports: Default::default(),
             replies: Default::default(),
             options,
+        }
+    }
+    // Inspect retained bytes during capability negotiation without advancing the
+    // application's parser or copying its event queue.
+    pub fn probe_cursor(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+            pending_reports: self.pending_reports.clone(),
+            ..Self::new(self.options.clone())
+        }
+    }
+    pub fn inspect_replies(&mut self, bytes: &[u8], live: &mut Self) {
+        for byte in bytes {
+            self.feed(std::slice::from_ref(byte));
+            self.queue.clear();
+        }
+        for (id, reply) in self.replies.drain() {
+            live.pending_reports.remove(&id);
+            live.replies.insert(id, reply);
         }
     }
     pub fn escape_deadline(&self) -> Option<Instant> {

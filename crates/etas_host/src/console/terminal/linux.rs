@@ -3,7 +3,7 @@ use crate::execution::ExternalOutcome;
 use std::{
     collections::HashMap,
     fs::{File, OpenOptions},
-    io::{self, BufRead, BufReader, Write},
+    io::{self, Read, Write},
     os::{
         fd::{AsRawFd, RawFd},
         unix::fs::OpenOptionsExt,
@@ -71,12 +71,41 @@ pub(super) const MODES: [(u16, &str); 8] = [
     (1004, "Focus"),
     (2026, "SynchronizedUpdate"),
 ];
+const INPUT_BATCH: usize = 4096;
+struct InputBuffer {
+    bytes: [u8; INPUT_BATCH],
+    start: usize,
+    end: usize,
+}
+impl InputBuffer {
+    fn pending(&self) -> &[u8] {
+        &self.bytes[self.start..self.end]
+    }
+    fn consume(&mut self, count: usize) {
+        self.start += count;
+        if self.start == self.end {
+            self.start = 0;
+            self.end = 0;
+        }
+    }
+    // Only a saturated probe appends behind retained application input.
+    fn append(&mut self, mut file: &File) -> io::Result<bool> {
+        if self.end == self.bytes.len() {
+            self.bytes.copy_within(self.start..self.end, 0);
+            self.end -= self.start;
+            self.start = 0;
+        }
+        let count = file.read(&mut self.bytes[self.end..])?;
+        self.end += count;
+        Ok(count != 0)
+    }
+}
 struct State {
     active: Option<Modes>,
     closed: bool,
     claim: Option<Claim>,
     decoder: Decoder,
-    input: BufReader<Arc<File>>,
+    input: InputBuffer,
     last_size: Option<(u16, u16)>,
     // DEC mode report: 1 set, 2 reset, 3 permanently set, 4 permanently reset.
     enabled: Vec<u16>,
@@ -87,11 +116,15 @@ struct State {
 }
 impl State {
     fn decode_buffered(&mut self) {
-        let consumed = self.decoder.feed_available(self.input.buffer());
+        let consumed = self.decoder.feed_available(self.input.pending());
         self.input.consume(consumed);
     }
-    fn fill_input(&mut self) -> io::Result<bool> {
-        self.input.fill_buf().map(|bytes| !bytes.is_empty())
+    fn read_events(&mut self, file: &File) -> io::Result<bool> {
+        if self.input.pending().is_empty() && !self.input.append(file)? {
+            return Ok(false);
+        }
+        self.decode_buffered();
+        Ok(true)
     }
 }
 // Probing temporarily disables canonical input. Restore the previous active
@@ -125,7 +158,7 @@ impl Drop for ProbeInput<'_> {
     }
 }
 struct Session {
-    io: AsyncFd<Arc<File>>,
+    io: AsyncFd<File>,
     device: u32,
     original: libc::termios,
     probe_policy: ProbePolicy,
@@ -180,8 +213,6 @@ impl Session {
         let claim = Claim::acquire(id, true)?;
         let original = termios(file.as_raw_fd())?;
         let last_size = cells(file.as_raw_fd());
-        let file = Arc::new(file);
-        let input = BufReader::with_capacity(4096, Arc::clone(&file));
         let io = AsyncFd::new(file).map_err(|_| error("Unsupported"))?;
         let mut decoder = Decoder::new(options);
         if probe_policy == ProbePolicy::Vt {
@@ -199,7 +230,11 @@ impl Session {
                 closed: false,
                 claim: Some(claim),
                 decoder,
-                input,
+                input: InputBuffer {
+                    bytes: [0; INPUT_BATCH],
+                    start: 0,
+                    end: 0,
+                },
                 last_size,
                 enabled: vec![],
                 changed_modes: vec![],
@@ -279,24 +314,30 @@ impl Session {
         let until = Instant::now()
             .checked_add(timeout)
             .ok_or_else(|| error("InvalidInput"))?;
+        let mut cursor = None;
+        let mut examined = 0;
         loop {
             {
                 let mut s = self.state.lock().unwrap();
                 if s.closed {
                     return Err(error("Closed"));
                 }
-                // A probe owns the reader until its replies arrive. Decode through the
-                // last requested reply, leaving subsequent user input for read_event.
-                let State { decoder, input, .. } = &mut *s;
-                let complete = input.buffer().iter().position(|byte| {
-                    decoder.feed(std::slice::from_ref(byte));
-                    matches!(*byte, b'y' | b'u')
-                        && ids.iter().all(|id| decoder.replies.contains_key(id))
-                });
-                let consumed = complete.map_or(input.buffer().len(), |index| index + 1);
-                input.consume(consumed);
-                if complete.is_some() {
+                s.decode_buffered();
+                if ids.iter().all(|id| s.decoder.replies.contains_key(id)) {
                     break;
+                }
+                if !s.decoder.has_room() {
+                    // No consumer can run until open/configure returns. Look for
+                    // replies in one bounded raw batch and retain it for read_event.
+                    let State { decoder, input, .. } = &mut *s;
+                    let preview = cursor.get_or_insert_with(|| decoder.probe_cursor());
+                    preview.inspect_replies(&input.pending()[examined..], decoder);
+                    examined = input.pending().len();
+                    if ids.iter().all(|id| decoder.replies.contains_key(id))
+                        || examined == INPUT_BATCH
+                    {
+                        break;
+                    }
                 }
             }
             let mut ready = tokio::select! {
@@ -309,7 +350,7 @@ impl Session {
             if s.closed {
                 return Err(error("Closed"));
             }
-            match ready.try_io(|_| s.fill_input()) {
+            match ready.try_io(|io| s.input.append(io.get_ref())) {
                 Ok(Ok(false)) => return Err(error("Eof")),
                 Ok(Err(_)) => return Err(error("Io")),
                 Ok(Ok(true)) => {}
@@ -558,10 +599,9 @@ impl Session {
                 if let Some(v) = s.decoder.queue.front() {
                     return self.delivery(v.clone(), read, &mut s);
                 }
-                match s.fill_input() {
+                match s.read_events(self.io.get_ref()) {
                     Ok(false) => return Err(error("Eof")),
                     Ok(true) => {
-                        s.decode_buffered();
                         if let Some(v) = s.decoder.queue.front() {
                             return self.delivery(v.clone(), read, &mut s);
                         }
@@ -619,7 +659,7 @@ impl Session {
                 if bytes.is_empty() {
                     return Ok(());
                 }
-                match self.io.get_ref().as_ref().write(bytes) {
+                match self.io.get_ref().write(bytes) {
                     Ok(0) => return Err(error("Io")),
                     Ok(n) => {
                         bytes = &bytes[n..];
