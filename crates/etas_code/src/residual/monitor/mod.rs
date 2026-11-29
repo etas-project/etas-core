@@ -1,6 +1,7 @@
 mod action;
 mod alternatives;
 mod compile;
+mod image;
 mod matcher;
 mod normalize;
 mod symbolic;
@@ -17,6 +18,7 @@ pub use alternatives::{
     PriorComponentData, ScopeCheckResult, ScopeExit, ScopeInvocationId,
 };
 pub use compile::{PriorEvidenceLabel, PriorEvidenceState, compile_prior_evidence};
+pub use image::TraceMonitorImage;
 pub use matcher::{
     AcceptedPriorEvidence, ActionAttemptId, ConcreteActionAttempt, ConcreteEvidenceLimits,
     ConcretePriorEvidence, EvidenceQuery, EvidenceStatus, PriorEvidenceRequirement,

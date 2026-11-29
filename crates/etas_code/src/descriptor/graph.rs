@@ -5,7 +5,9 @@ use super::{
     TraceInfo, TraceInfoRef, TypeInfo, TypeInfoRef,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, etas_core::RetainedSize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, etas_core::RetainedSize,
+)]
 pub struct DescriptorLimits {
     pub max_nodes: usize,
     pub max_edges: usize,

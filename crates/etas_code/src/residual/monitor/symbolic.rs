@@ -17,14 +17,11 @@ use super::{
     MAX_TRACE_TEMPLATE_NODES,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SymbolicTraceRule {
-    Allow(ActionPatternTemplate),
-    Deny(ActionPatternTemplate),
-    Before {
-        guard: ActionPatternTemplate,
-        target: ActionPatternTemplate,
-    },
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SymbolicTraceRule<P = ActionPatternTemplate> {
+    Allow(P),
+    Deny(P),
+    Before { guard: P, target: P },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

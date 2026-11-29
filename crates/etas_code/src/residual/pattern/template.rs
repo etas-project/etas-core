@@ -22,7 +22,7 @@ use crate::{
     },
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ActionSelectorTemplate {
     Fixed(CanonicalSelector),
     TypeParameter(GenericParameterId),
@@ -121,6 +121,10 @@ impl ActionPatternTemplate {
 
     pub fn selectors(&self) -> &[ActionSelectorTemplate] {
         &self.selectors
+    }
+
+    pub fn family_members(&self) -> &[DefinitionKey] {
+        &self.family_members
     }
 
     pub fn target(&self) -> &EffectTargetInfo {
