@@ -78,18 +78,48 @@ struct State {
     decoder: Decoder,
     last_size: Option<(u16, u16)>,
     // DEC mode report: 1 set, 2 reset, 3 permanently set, 4 permanently reset.
-    reports: HashMap<u16, u8>,
     enabled: Vec<u16>,
     changed_modes: Vec<u16>,
     cursor_changed: bool,
     restore_pending: bool,
     keyboard: bool,
-    keyboard_supported: bool,
+}
+// Probing temporarily disables canonical input. Restore the previous active
+// settings even if the operation future is dropped at its deadline.
+struct ProbeInput<'a> {
+    session: &'a Session,
+    prior: libc::termios,
+    previous_pending: Option<bool>,
+}
+impl ProbeInput<'_> {
+    fn finish(&mut self) -> Result<(), HostError> {
+        let Some(previous) = self.previous_pending else {
+            return Ok(());
+        };
+        let mut s = self.session.state.lock().unwrap();
+        if !s.closed {
+            if unsafe { libc::tcsetattr(self.session.io.as_raw_fd(), libc::TCSANOW, &self.prior) }
+                < 0
+            {
+                return Err(error("RestoreFailed"));
+            }
+            s.restore_pending = previous;
+        }
+        self.previous_pending = None;
+        Ok(())
+    }
+}
+impl Drop for ProbeInput<'_> {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
 }
 struct Session {
     io: AsyncFd<File>,
     device: u32,
     original: libc::termios,
+    probe_policy: ProbePolicy,
+    transition: AsyncMutex<()>,
     state: Mutex<State>,
     reference: std::sync::OnceLock<TerminalReference>,
     changed: watch::Sender<u64>,
@@ -117,7 +147,7 @@ fn size_value((cols, rows): (u16, u16)) -> V {
     ])
 }
 impl Session {
-    fn new(options: Options) -> Result<Arc<Self>, HostError> {
+    fn new(options: Options, probe_policy: ProbePolicy) -> Result<Arc<Self>, HostError> {
         if options.event_cap == 0 || options.paste_cap == 0 || options.queue_cap == 0 {
             return Err(error("InvalidInput"));
         }
@@ -141,24 +171,28 @@ impl Session {
         let original = termios(file.as_raw_fd())?;
         let last_size = cells(file.as_raw_fd());
         let io = AsyncFd::new(file).map_err(|_| error("Unsupported"))?;
+        let mut decoder = Decoder::new(options);
+        if probe_policy == ProbePolicy::Vt {
+            decoder.replies.extend([(1049, 2), (25, 1)]);
+        }
         Ok(Arc::new(Self {
             io,
             device: id,
             original,
+            probe_policy,
+            transition: AsyncMutex::new(()),
             reference: std::sync::OnceLock::new(),
             state: Mutex::new(State {
                 active: None,
                 closed: false,
                 claim: Some(claim),
-                decoder: Decoder::new(options),
+                decoder,
                 last_size,
-                reports: HashMap::new(),
                 enabled: vec![],
                 changed_modes: vec![],
                 cursor_changed: false,
                 restore_pending: false,
                 keyboard: false,
-                keyboard_supported: false,
             }),
             writer: AsyncMutex::new(()),
             reader: Arc::new(AsyncMutex::new(())),
@@ -177,47 +211,91 @@ impl Session {
         }
     }
     async fn probe(&self, modes: Modes) -> Result<(), HostError> {
-        self.state.lock().unwrap().restore_pending = true;
-        // Canonical input would hold terminal replies until a newline.
-        self.attrs(Some(Modes { raw: true, ..modes }))?;
-        let mut query = String::from("\x1b[?25$p");
-        for (n, _) in MODES {
-            query.push_str(&format!("\x1b[?{n}$p"));
+        let ProbePolicy::Query(timeout) = self.probe_policy else {
+            return Ok(());
+        };
+        let mut ids = vec![25]; // Initial cursor visibility is needed for restoration.
+        if modes.alternate_screen != Request::Off {
+            ids.push(1049);
         }
-        query.push_str("\x1b[?u");
+        if modes.mouse != Request::Off {
+            // Mouse tracking modes replace one another. Snapshot the whole group.
+            ids.extend([1000, 1002, 1003, 1006]);
+        }
+        if modes.paste != Request::Off {
+            ids.push(2004);
+        }
+        if modes.focus != Request::Off {
+            ids.push(1004);
+        }
+        if modes.keyboard != Request::Off {
+            ids.push(0);
+        }
+
+        let mut change = self.changed.subscribe();
+        let (mut input, _reader, _writer) = {
+            let mut s = self.state.lock().unwrap();
+            if s.closed {
+                return Err(error("Closed"));
+            }
+            ids.retain(|id| !s.decoder.replies.contains_key(id));
+            if ids.is_empty() {
+                return Ok(());
+            }
+            let reader = self.reader.try_lock().map_err(|_| error("Busy"))?;
+            let writer = self.writer.try_lock().map_err(|_| error("Busy"))?;
+            let prior = termios(self.io.as_raw_fd())?;
+            self.attrs(Some(Modes { raw: true, ..modes }))?;
+            let input = ProbeInput {
+                session: self,
+                prior,
+                previous_pending: Some(std::mem::replace(&mut s.restore_pending, true)),
+            };
+            s.decoder.pending_reports.extend(ids.iter().copied());
+            (input, reader, writer)
+        };
+        let mut query = String::new();
+        for id in &ids {
+            if *id == 0 {
+                query.push_str("\x1b[?u");
+            } else {
+                query.push_str(&format!("\x1b[?{id}$p"));
+            }
+        }
         write_control(self.io.get_ref(), query.as_bytes())?;
-        let until = Instant::now() + Duration::from_millis(30);
-        while let Ok(ready) = tokio::time::timeout_at(until, self.io.readable()).await {
-            let mut ready = ready.map_err(|_| error("Io"))?;
+        let until = Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| error("InvalidInput"))?;
+        loop {
+            let mut ready = tokio::select! {
+                biased;
+                _ = change.changed() => return Err(error("Closed")),
+                _ = sleep_until(until) => break,
+                result = self.io.readable() => result.map_err(|_| error("Io"))?,
+            };
+            let mut s = self.state.lock().unwrap();
+            if s.closed {
+                return Err(error("Closed"));
+            }
             let mut bytes = [0u8; 1024];
             match ready.try_io(|io| io.get_ref().read(&mut bytes)) {
                 Ok(Ok(0)) => return Err(error("Eof")),
                 Ok(Err(_)) => return Err(error("Io")),
                 Ok(Ok(n)) => {
-                    let mut state = self.state.lock().unwrap();
-                    state.decoder.feed(&bytes[..n]);
-                    if state.decoder.replies.len() == MODES.len() + 2 {
+                    s.decoder.feed(&bytes[..n]);
+                    if ids.iter().all(|id| s.decoder.replies.contains_key(id)) {
                         break;
                     }
                 }
                 Err(_) => continue,
             }
         }
-        let mut s = self.state.lock().unwrap();
-        let replies = std::mem::take(&mut s.decoder.replies);
-        for (n, v) in replies {
-            if n == 0 {
-                s.keyboard_supported = true
-            } else {
-                s.reports.insert(n, v);
-            }
-        }
-        Ok(())
+        input.finish()
     }
     fn restore(&self, s: &mut State) -> Result<(), HostError> {
         let mut sequence = String::new();
-        for n in &s.changed_modes {
-            let restore = if s.reports.get(n) == Some(&1) {
+        for n in s.changed_modes.iter().rev() {
+            let restore = if s.decoder.replies.get(n) == Some(&1) {
                 'h'
             } else {
                 'l'
@@ -228,7 +306,7 @@ impl Session {
             sequence.push_str("\x1b[<u");
         }
         if s.cursor_changed {
-            sequence.push_str(if matches!(s.reports.get(&25), Some(2 | 4)) {
+            sequence.push_str(if matches!(s.decoder.replies.get(&25), Some(2 | 4)) {
                 "\x1b[?25l"
             } else {
                 "\x1b[?25h"
@@ -259,26 +337,51 @@ impl Session {
             (m.paste, &[2004][..]),
             (m.focus, &[1004][..]),
         ] {
-            let known = ids.iter().all(|n| matches!(s.reports.get(n), Some(1..=3)));
+            let tracking = ids.contains(&1006);
+            let other_tracking = [1000, 1002, 1003].into_iter().filter(|n| *n != mouse_id);
+            let known = (!tracking
+                || other_tracking
+                    .clone()
+                    .all(|n| matches!(s.decoder.replies.get(&n), Some(0..=2 | 4))))
+                && ids
+                    .iter()
+                    .all(|n| matches!(s.decoder.replies.get(n), Some(1..=3)));
             if request == Request::Require && !known {
-                return Err(error("Unsupported"));
+                let unsupported = (tracking
+                    && other_tracking
+                        .clone()
+                        .any(|n| s.decoder.replies.get(&n) == Some(&3)))
+                    || ids
+                        .iter()
+                        .any(|id| matches!(s.decoder.replies.get(id), Some(0 | 4)));
+                return Err(error(if unsupported {
+                    "Unsupported"
+                } else {
+                    "Unconfirmed"
+                }));
             }
             if request != Request::Off && known {
                 enabled.extend_from_slice(ids);
             }
         }
-        if m.keyboard == Request::Require && !s.keyboard_supported {
-            return Err(error("Unsupported"));
+        if m.keyboard == Request::Require && !s.decoder.replies.contains_key(&0) {
+            return Err(error("Unconfirmed"));
         }
         Ok(enabled)
     }
     fn apply(&self, s: &mut State, m: Modes, enabled: Vec<u16>) -> Result<(), HostError> {
         let mut bytes = String::new();
-        for (id, _) in MODES {
-            if id == 2026 {
+        for (id, _) in MODES
+            .into_iter()
+            .filter(|(id, _)| !enabled.contains(id))
+            .chain(MODES.into_iter().filter(|(id, _)| enabled.contains(id)))
+        {
+            if !enabled.contains(&id)
+                && !(enabled.contains(&1006) && matches!(id, 1000 | 1002 | 1003))
+            {
                 continue;
             }
-            let Some(prior @ (1 | 2)) = s.reports.get(&id) else {
+            let Some(prior @ (1 | 2)) = s.decoder.replies.get(&id) else {
                 continue;
             };
             let target = enabled.contains(&id);
@@ -288,8 +391,8 @@ impl Session {
                 bytes.push_str(&format!("\x1b[?{id}{change}"));
             }
         }
-        let prior_visible = !matches!(s.reports.get(&25), Some(2 | 4));
-        s.cursor_changed = prior_visible != m.cursor_visible;
+        s.cursor_changed = matches!(s.decoder.replies.get(&25), Some(1) if !m.cursor_visible)
+            || matches!(s.decoder.replies.get(&25), Some(2) if m.cursor_visible);
         if s.cursor_changed {
             bytes.push_str(if m.cursor_visible {
                 "\x1b[?25h"
@@ -297,7 +400,7 @@ impl Session {
                 "\x1b[?25l"
             });
         }
-        s.keyboard = m.keyboard != Request::Off && s.keyboard_supported;
+        s.keyboard = m.keyboard != Request::Off && s.decoder.replies.contains_key(&0);
         if s.keyboard {
             bytes.push_str("\x1b[>3u");
         }
@@ -308,17 +411,31 @@ impl Session {
         s.active = Some(m);
         Ok(())
     }
-    fn configure(&self, modes: Option<Modes>) -> Result<(), HostError> {
+    async fn configure(&self, modes: Option<Modes>) -> Result<(), HostError> {
+        let _transition = self.transition.try_lock().map_err(|_| error("Busy"))?;
+        let claim = {
+            let s = self.state.lock().unwrap();
+            if s.closed {
+                return Err(error("Closed"));
+            }
+            if modes == s.active {
+                return Ok(());
+            }
+            (modes.is_some() && s.claim.is_none())
+                .then(|| Claim::acquire(self.device, true))
+                .transpose()?
+        };
+        if let Some(m) = modes {
+            self.probe(m).await?;
+        }
+
         let mut s = self.state.lock().unwrap();
         if s.closed || self.reference.get().is_some_and(|r| r.owner.is_cancelled()) {
             return Err(error("Closed"));
         }
-        if modes == s.active && modes.is_some() {
-            return Ok(());
-        }
         let desired = modes.map(|m| Self::desired(&s, m)).transpose()?;
-        if s.claim.is_none() && modes.is_some() {
-            s.claim = Some(Claim::acquire(self.device, true)?);
+        if claim.is_some() {
+            s.claim = claim;
         }
         let prior = s.active;
         if prior.is_some() {
@@ -493,7 +610,7 @@ impl Session {
         Self::status(&s)?;
         let mut caps = vec![(
             unit_tag("VtOutput"),
-            unit_tag(if s.reports.is_empty() {
+            unit_tag(if s.decoder.replies.is_empty() {
                 "Unknown"
             } else {
                 "Supported"
@@ -504,7 +621,7 @@ impl Session {
             if n == 1006 {
                 continue;
             }
-            let support = match s.reports.get(&n) {
+            let support = match s.decoder.replies.get(&n) {
                 Some(1..=3) => "Supported",
                 Some(_) => "Unsupported",
                 None => "Unknown",
@@ -516,7 +633,7 @@ impl Session {
         }
         caps.push((
             unit_tag("EnhancedKeyboard"),
-            unit_tag(if s.keyboard_supported {
+            unit_tag(if s.decoder.replies.contains_key(&0) {
                 "Supported"
             } else {
                 "Unknown"
@@ -547,6 +664,7 @@ impl Drop for Session {
 }
 pub(super) async fn execute(
     call: TerminalOperation,
+    probe: ProbePolicy,
     owner: &OperationContext,
     budget: &ExecutionBudget,
 ) -> Result<ConsoleResult, HostError> {
@@ -554,12 +672,8 @@ pub(super) async fn execute(
     let op = async {
         if let TerminalOperation::Open(options) = call {
             let modes = options.modes;
-            let session = Session::new(options)?;
-            if let Err(e) = session
-                .probe(modes)
-                .await
-                .and_then(|()| session.configure(Some(modes)))
-            {
+            let session = Session::new(options, probe)?;
+            if let Err(e) = session.configure(Some(modes)).await {
                 session.close()?;
                 return Err(e);
             }
@@ -620,7 +734,7 @@ pub(super) async fn execute(
                 V::Unit
             }
             TerminalOperation::Configure(_, modes) => {
-                session.configure(modes)?;
+                session.configure(modes).await?;
                 V::Unit
             }
             TerminalOperation::Size(_) => {

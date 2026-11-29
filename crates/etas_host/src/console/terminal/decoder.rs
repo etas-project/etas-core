@@ -15,6 +15,7 @@ enum State {
 }
 pub(super) struct Decoder {
     state: State,
+    pub pending_reports: std::collections::HashSet<u16>,
     pub replies: std::collections::HashMap<u16, u8>,
     pub queue: VecDeque<Result<V, HostError>>,
     options: Options,
@@ -24,6 +25,7 @@ impl Decoder {
         Self {
             state: State::Ground,
             queue: VecDeque::new(),
+            pending_reports: Default::default(),
             replies: Default::default(),
             options,
         }
@@ -127,12 +129,12 @@ impl Decoder {
                                     .and_then(|s| std::str::from_utf8(s).ok())
                                     && let Some((mode, state)) = s.split_once(';')
                                     && let (Ok(n), Ok(v)) = (mode.parse(), state.parse())
-                                    && (n == 25
-                                        || super::linux::MODES.iter().any(|(id, _)| *id == n))
+                                    && v <= 4
+                                    && self.pending_reports.remove(&n)
                                 {
                                     self.replies.insert(n, v);
                                 }
-                                if seq.ends_with(b"u") {
+                                if seq.ends_with(b"u") && self.pending_reports.remove(&0) {
                                     self.replies.insert(0, 1);
                                 }
                             }
@@ -397,6 +399,7 @@ mod tests {
             paste_cap: 64,
             queue_cap: 8,
         });
+        decoder.pending_reports.insert(25);
         let bytes = "中\x1b[200~é\x1b[201~\x1b[<0;7;4M\x1b[I\x1b[?25;1$y\x1b[99~";
         for byte in bytes.bytes() {
             decoder.feed(&[byte]);

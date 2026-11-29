@@ -12,6 +12,20 @@ mod decoder;
 #[cfg(target_os = "linux")]
 pub(in crate::console) mod linux;
 
+/// How the local host establishes the terminal's initial mode state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbePolicy {
+    Query(Duration),
+    NoQuery,
+    /// Operator-confirmed VT alternate buffer, initially primary with a visible cursor.
+    Vt,
+}
+impl Default for ProbePolicy {
+    fn default() -> Self {
+        Self::Query(Duration::from_millis(200))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Off,
@@ -192,6 +206,7 @@ pub(crate) fn is_terminal(stream: &StandardStream) -> Result<bool, HostError> {
 }
 pub(super) async fn execute(
     call: TerminalOperation,
+    probe: ProbePolicy,
     id: HostRequestId,
     owner: Option<&OperationContext>,
     budget: &ExecutionBudget,
@@ -199,12 +214,12 @@ pub(super) async fn execute(
     #[cfg(target_os = "linux")]
     {
         let owner = owner.ok_or_else(|| error("Unsupported"))?;
-        let result = linux::execute(call, owner, budget).await?;
+        let result = linux::execute(call, probe, owner, budget).await?;
         Ok(ConsoleResponse { id, result })
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (call, id, owner, budget);
+        let _ = (call, probe, id, owner, budget);
         Err(error("Unsupported"))
     }
 }

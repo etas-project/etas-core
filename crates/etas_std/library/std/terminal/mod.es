@@ -20,7 +20,7 @@ public type TerminalOptions = {
 };
 public let DefaultTerminalOptions = TerminalOptions {
     target= TerminalTarget.Stdio,
-    modes= TerminalModes.Active { raw= true, alternate_screen= FeatureRequest.Prefer, cursor_visible= false,
+    modes= TerminalModes.Active { raw= true, alternate_screen= FeatureRequest.Require, cursor_visible= false,
         mouse= FeatureRequest.Off, mouse_mode= MouseMode.Buttons, bracketed_paste= FeatureRequest.Prefer,
         focus= FeatureRequest.Prefer, enhanced_keyboard= FeatureRequest.Prefer },
     escape_timeout= std.runtime.time.Duration { millis= 25 },
@@ -36,7 +36,7 @@ public type TerminalCapabilities = {
 };
 public enum TerminalError {
     NotTerminal, Busy, Closed, Eof, Unsupported, InvalidInput, InvalidUtf8, EventTooLarge,
-    QueueFull, Io(string), RestoreFailed(string),
+    QueueFull, Io(string), RestoreFailed(string), Unconfirmed,
 }
 public enum KeyCode {
     Char(char), Enter, Tab, Backspace, Escape, Left, Right, Up, Down, Home, End,

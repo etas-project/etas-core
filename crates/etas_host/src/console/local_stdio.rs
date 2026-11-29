@@ -14,6 +14,7 @@ use super::{ConsoleClient, ConsoleOperation, ConsoleRequest, ConsoleResponse, Co
 
 #[derive(Clone, Debug)]
 pub struct LocalStdioClient {
+    probe: terminal::ProbePolicy,
     input: Arc<ConsoleInputBroker>,
 }
 
@@ -49,15 +50,22 @@ static PROCESS_STDIN: OnceLock<Arc<ConsoleInputBroker>> = OnceLock::new();
 impl LocalStdioClient {
     pub fn new() -> Self {
         Self {
+            probe: Default::default(),
             input: PROCESS_STDIN
                 .get_or_init(|| Arc::new(ConsoleInputBroker::system_stdin()))
                 .clone(),
         }
     }
 
+    pub fn with_terminal_probe(mut self, probe: terminal::ProbePolicy) -> Self {
+        self.probe = probe;
+        self
+    }
+
     #[cfg(test)]
     fn with_input(receiver: mpsc::Receiver<ConsoleInputEvent>) -> Self {
         Self {
+            probe: Default::default(),
             input: Arc::new(ConsoleInputBroker::new(receiver, None)),
         }
     }
@@ -107,7 +115,8 @@ impl LocalStdioClient {
                 ConsoleResult::IsTerminal(terminal::is_terminal(&stream)?)
             }
             ConsoleOperation::Terminal(call) => {
-                return terminal::execute(call, request.id, operation, &request.budget).await;
+                return terminal::execute(call, self.probe, request.id, operation, &request.budget)
+                    .await;
             }
             ConsoleOperation::ReadAllStdin => ConsoleResult::Input(
                 self.input
@@ -449,6 +458,7 @@ mod tests {
             Ok(line.len())
         });
         let client = LocalStdioClient {
+            probe: Default::default(),
             input: Arc::new(broker),
         };
         // No request means no stdin read, even after giving the worker time to run.
