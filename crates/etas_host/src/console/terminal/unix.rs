@@ -428,8 +428,8 @@ impl Session {
             .filter(|(id, _)| !enabled.contains(id))
             .chain(MODES.into_iter().filter(|(id, _)| enabled.contains(id)))
         {
-            if !enabled.contains(&id)
-                && !(enabled.contains(&1006) && matches!(id, 1000 | 1002 | 1003))
+            if !(enabled.contains(&id)
+                || enabled.contains(&1006) && matches!(id, 1000 | 1002 | 1003))
             {
                 continue;
             }

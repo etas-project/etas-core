@@ -229,8 +229,9 @@ pub(super) async fn execute(
 #[derive(Clone)]
 pub struct TerminalRead {
     event: V,
-    commit: std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+    commit: std::sync::Arc<std::sync::Mutex<Option<ReadCommit>>>,
 }
+type ReadCommit = Box<dyn FnOnce() + Send>;
 impl std::fmt::Debug for TerminalRead {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("TerminalRead")

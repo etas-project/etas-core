@@ -37,7 +37,7 @@ pub(super) fn resize(fd: &File, size: PtySize) -> Result<(), HostError> {
 
 pub(super) struct Spawned {
     pub master: Arc<Master>,
-    pub stop: io::PipeWriter,
+    pub stop: File,
     pub report: tokio::net::unix::pipe::Receiver,
     pub child: Child,
     pub isolation: CommandIsolationReport,
@@ -65,15 +65,15 @@ pub(super) fn spawn(
         }
     }
     let master = Arc::new(AsyncFd::new(master).map_err(|_| error("io"))?);
-    let (control, stop) = io::pipe().map_err(|_| error("io"))?;
-    let (report, result) = io::pipe().map_err(|_| error("io"))?;
+    let (control, stop) = pipe().map_err(|_| error("io"))?;
+    let (report, result) = pipe().map_err(|_| error("io"))?;
     let report =
-        tokio::net::unix::pipe::Receiver::from_owned_fd(report.into()).map_err(|_| error("io"))?;
+        tokio::net::unix::pipe::Receiver::from_owned_fd(report).map_err(|_| error("io"))?;
     command
         .stdin(Stdio::from(slave.try_clone().map_err(|_| error("io"))?))
         .stdout(Stdio::from(slave.try_clone().map_err(|_| error("io"))?))
         .stderr(Stdio::from(slave));
-    supervisor::configure(&mut command, control.into(), result.into());
+    supervisor::configure(&mut command, control, result.into());
     super::super::descriptors::configure(&mut command)?;
     let activation = isolation.install(&mut command);
     let child = command.spawn().map_err(|e| {
@@ -90,6 +90,15 @@ pub(super) fn spawn(
         child,
         isolation: activation.after_spawn(),
     })
+}
+
+fn pipe() -> io::Result<(OwnedFd, File)> {
+    let mut fds = [-1; 2];
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // pipe2 initialized two separately owned, close-on-exec descriptors.
+    Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) })
 }
 
 fn pty_open_error(cause: io::Error) -> HostError {
