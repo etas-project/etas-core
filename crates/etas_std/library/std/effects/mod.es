@@ -40,7 +40,7 @@ public effect Command {
     @default_handler
     action reconnect<Capability0: std.host.sandbox.SandboxProfile>(id: string, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandHandle ![];
     @default_handler
-    action run<Capability0: std.host.sandbox.SandboxProfile>(command: std.host.command.Command, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandResult ![];
+    action run<Capability0: std.host.sandbox.SandboxProfile>(command: std.host.command.Command, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandResult ![Error<std.io.IOError>];
     @default_handler
     action start<Capability0: std.host.sandbox.SandboxProfile>(command: std.host.command.Command, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandHandle ![];
     @default_handler

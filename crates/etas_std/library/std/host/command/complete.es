@@ -105,7 +105,7 @@ public flow reconnect(id: string, sandbox: std.host.sandbox.SandboxProfile) -> C
     return perform std.effects.Command.reconnect(id, sandbox);
 }
 
-public flow run(command: Command, sandbox: std.host.sandbox.SandboxProfile = std.host.sandbox.DefaultCommandSandbox) -> CommandResult ![] {
+public flow run(command: Command, sandbox: std.host.sandbox.SandboxProfile = std.host.sandbox.DefaultCommandSandbox) -> CommandResult ![Error<std.io.IOError>] {
     return perform std.effects.Command.run(command, sandbox);
 }
 
