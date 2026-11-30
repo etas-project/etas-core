@@ -5,6 +5,18 @@ pub trait OperationResponse {
     fn external_outcome(&self) -> ExternalOutcome;
 }
 
+impl OperationResponse for crate::ClipboardResponse {
+    fn external_outcome(&self) -> ExternalOutcome {
+        match self.result {
+            Ok(()) => ExternalOutcome::Confirmed,
+            Err(crate::ClipboardError::Denied | crate::ClipboardError::Unavailable) => {
+                ExternalOutcome::Confirmed
+            }
+            Err(crate::ClipboardError::WriteFailed) => ExternalOutcome::Unknown,
+        }
+    }
+}
+
 impl OperationResponse for crate::session::SessionWriteResponse {
     fn external_outcome(&self) -> ExternalOutcome {
         use crate::session::SessionWriteResult;

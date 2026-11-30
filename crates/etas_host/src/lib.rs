@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod clipboard;
 pub mod clock;
 pub mod command;
 pub mod compiler;
@@ -34,6 +35,9 @@ pub mod value;
 pub use browser::{
     BrowserProtocolClient, BrowserProtocolOperation, BrowserProtocolPayload,
     BrowserProtocolRequest, BrowserProtocolResponse, UnavailableBrowserProtocolClient,
+};
+pub use clipboard::{
+    ClipboardClient, ClipboardError, ClipboardRequest, ClipboardResponse, LocalClipboardClient,
 };
 pub use clock::{ClockObservation, ClockOperation, ClockRequest, ClockResponse};
 pub use command::{

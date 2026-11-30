@@ -387,6 +387,10 @@ fn callable_behavior_has_typed_closed_enums_and_affects_content_identity() {
         .push(crate::CallableValueHostRequirement::Compiler);
     changed.values[0]
         .behavior
+        .host_requirements
+        .push(crate::CallableValueHostRequirement::Clipboard);
+    changed.values[0]
+        .behavior
         .interpreter_features
         .push(crate::CallableValueInterpreterFeature::Retry);
     changed.values[0]
