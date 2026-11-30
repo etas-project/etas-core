@@ -3,7 +3,19 @@ module std.runtime.error;
 public import std.io.IOError;
 
 // Standard runtime error support type.
-public type BudgetExceeded = { resource: string, limit: u128, consumed: u128 };
+public type BudgetExceeded = {
+    resource: string,
+    limit: u128,
+    consumed: u128,
+    model_failure: Option<ModelFailure>,
+};
+
+/// The originating provider failure. The summary contains only SDK-owned text.
+public type ModelFailure = {
+    category: string,
+    http_status: Option<u16>,
+    summary: string,
+};
 
 // Standard runtime error support type.
 public type EffectBoundaryViolation = { effect: string, boundary: string };

@@ -206,7 +206,10 @@ impl OpenAiProtocolAdapter {
             )
             .with_detail("status", response.status.to_string()));
         }
-        decode_openai_chat_response(id, &response.body)
+        super::with_response_status(
+            decode_openai_chat_response(id, &response.body),
+            response.status,
+        )
     }
 
     pub async fn complete_scoped(

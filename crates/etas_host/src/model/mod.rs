@@ -21,3 +21,15 @@ pub use protocol::{
     ModelOptions, ModelOutput, ModelProviderCapabilities, ModelProviderId, ModelRequest,
     ModelResponse, ModelRole, ModelTermination, ModelToolCall, ModelToolChoice, ModelUsage,
 };
+
+/// Attach the HTTP status at the adapter boundary, including protocol errors
+/// embedded in a successful response after usage has been decoded.
+fn with_response_status(
+    response: Result<ModelResponse, crate::HostError>,
+    status: u16,
+) -> Result<ModelResponse, crate::HostError> {
+    let annotate = |error: crate::HostError| error.with_detail("status", status.to_string());
+    let mut response = response.map_err(annotate)?;
+    response.result = response.result.map_err(annotate);
+    Ok(response)
+}

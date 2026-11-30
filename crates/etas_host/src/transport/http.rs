@@ -185,6 +185,7 @@ impl HttpTransport {
                 HostErrorCode::InvalidResponse,
                 "HTTP response body is not valid UTF-8",
             )
+            .with_detail("status", response.status.to_string())
             .with_detail("error", error.to_string())
         })?;
         Ok(HttpResponse {
