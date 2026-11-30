@@ -2,12 +2,9 @@ use super::{decoder::Decoder, *};
 use crate::execution::ExternalOutcome;
 use std::{
     collections::HashMap,
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, Read, Write},
-    os::{
-        fd::{AsRawFd, RawFd},
-        unix::fs::OpenOptionsExt,
-    },
+    os::fd::{AsRawFd, RawFd},
     sync::{
         Arc, LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -19,17 +16,19 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as device;
+#[cfg(target_os = "macos")]
+mod macos;
+use device::device;
+#[cfg(target_os = "macos")]
+use macos as device;
+
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: LazyLock<Mutex<HashMap<u64, Arc<Session>>>> = LazyLock::new(Default::default);
 static CLAIMS: LazyLock<Mutex<HashMap<u32, usize>>> = LazyLock::new(Default::default);
-fn device(fd: RawFd) -> io::Result<u32> {
-    let mut id = 0u32;
-    if unsafe { libc::ioctl(fd, libc::TIOCGDEV, &mut id) } < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(id)
-    }
-}
 #[derive(Debug)]
 pub(in crate::console) struct Claim(u32, bool);
 impl Claim {
@@ -194,21 +193,7 @@ impl Session {
         if options.event_cap == 0 || options.paste_cap == 0 || options.queue_cap == 0 {
             return Err(error("InvalidInput"));
         }
-        let path = if options.controlling {
-            "/dev/tty"
-        } else {
-            let stdin = device(0).map_err(|_| error("NotTerminal"))?;
-            if device(1).ok() != Some(stdin) {
-                return Err(error("NotTerminal"));
-            }
-            "/proc/self/fd/0"
-        };
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(path)
-            .map_err(|_| error("NotTerminal"))?;
+        let file = device::open_terminal(options.controlling).map_err(|_| error("NotTerminal"))?;
         let id = device(file.as_raw_fd()).map_err(|_| error("NotTerminal"))?;
         let claim = Claim::acquire(id, true)?;
         let original = termios(file.as_raw_fd())?;

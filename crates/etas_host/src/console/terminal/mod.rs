@@ -7,10 +7,10 @@ use crate::{
 };
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod decoder;
-#[cfg(target_os = "linux")]
-pub(in crate::console) mod linux;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(in crate::console) mod unix;
 
 /// How the local host establishes the terminal's initial mode state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,13 +211,13 @@ pub(super) async fn execute(
     owner: Option<&OperationContext>,
     budget: &ExecutionBudget,
 ) -> Result<ConsoleResponse, HostError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let owner = owner.ok_or_else(|| error("Unsupported"))?;
-        let result = linux::execute(call, probe, owner, budget).await?;
+        let result = unix::execute(call, probe, owner, budget).await?;
         Ok(ConsoleResponse { id, result })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = (call, probe, id, owner, budget);
         Err(error("Unsupported"))
