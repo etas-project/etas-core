@@ -9,6 +9,15 @@ use crate::{
 /// This checks compiler/host identity tables and constructs no std API registry.
 pub fn is_standard_effect_reference(name: &str) -> bool {
     name.starts_with("std.")
+        || crate::StdSourceRole::EXECUTION_EFFECTS
+            .into_iter()
+            .any(|role| {
+                let owner = role.path().strip_prefix("std.effects.").unwrap();
+                name == owner
+                    || name
+                        .strip_prefix(owner)
+                        .is_some_and(|suffix| suffix.starts_with('.'))
+            })
         || matches!(
             name,
             "Async" | "Error.raise" | "Async.yield" | "Async.await" | "Code.check" | "Code.compile"

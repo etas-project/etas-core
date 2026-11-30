@@ -124,6 +124,12 @@ public effect Fs extends FileIO {
     action remove_dir<R ~ Region>(path: WorkspacePath<R>) -> unit ![Error<std.fs.IOError>];
 }
 
+@std.role("std.effects.Clipboard")
+public effect Clipboard {
+    @default_handler
+    action write_text(text: string) -> Result<unit, std.host.clipboard.ClipboardError> ![];
+}
+
 @std.role("std.effects.Terminal")
 public effect Terminal extends FileIO {
     @default_handler

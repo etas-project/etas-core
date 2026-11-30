@@ -7,6 +7,7 @@ pub enum HostRequestKind {
     Memory,
     Session,
     Console,
+    Clipboard,
     Tcp,
     Stream,
     Tls,
