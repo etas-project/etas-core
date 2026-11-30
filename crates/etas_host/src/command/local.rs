@@ -93,18 +93,14 @@ impl LocalCommandClient {
     pub fn with_policy(policy: CommandExecutionPolicy) -> Self {
         Self {
             policy,
-            regions: WorkspaceRegionRegistry::default(),
-            processes: CommandProcessRegistry::default(),
-            ptys: pty::Registry::default(),
+            ..Self::default()
         }
     }
 
     pub fn with_regions(regions: WorkspaceRegionRegistry) -> Self {
         Self {
-            policy: CommandExecutionPolicy::default(),
             regions,
-            processes: CommandProcessRegistry::default(),
-            ptys: pty::Registry::default(),
+            ..Self::default()
         }
     }
 

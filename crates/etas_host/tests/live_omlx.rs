@@ -92,6 +92,7 @@ fn local_completion_request(id: HostRequestId) -> ModelRequest {
             attempt_policy: Default::default(),
             temperature: Some(0.0),
             max_output_tokens: Some(1024),
+            max_context_tokens: None,
             metadata: Vec::new(),
         },
         authority: AuthorityContext {

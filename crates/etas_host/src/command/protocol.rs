@@ -158,6 +158,7 @@ struct ReadDelivery {
 }
 
 impl PtyReadDelivery {
+    #[cfg(target_os = "linux")]
     pub(crate) fn new(bytes: Vec<u8>, commit: impl FnOnce() + Send + 'static) -> Self {
         Self(std::sync::Arc::new(ReadDelivery {
             event: PtyEvent::Output(bytes),

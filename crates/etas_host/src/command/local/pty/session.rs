@@ -6,8 +6,8 @@ use crate::{
 };
 use std::{
     collections::{HashMap, VecDeque},
+    fs::File,
     future::{Future, pending},
-    io::PipeWriter,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -48,7 +48,7 @@ struct Session {
 #[derive(Debug)]
 struct Live {
     master: Arc<linux::Master>,
-    stop: Option<PipeWriter>,
+    stop: Option<File>,
 }
 
 #[derive(Debug)]

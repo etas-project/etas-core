@@ -87,7 +87,7 @@ fn publish(status: i32) {
     }
 }
 
-fn clock_ms() -> i64 {
+fn clock_ms() -> i128 {
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -95,7 +95,7 @@ fn clock_ms() -> i64 {
     unsafe {
         libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t);
     }
-    t.tv_sec as i64 * 1000 + t.tv_nsec as i64 / 1_000_000
+    i128::from(t.tv_sec) * 1000 + i128::from(t.tv_nsec) / 1_000_000
 }
 
 fn run(root: libc::pid_t) -> i32 {

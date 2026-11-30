@@ -40,9 +40,9 @@ enum ConsoleInputEvent {
     Failed(String),
 }
 
-#[cfg(target_os = "linux")]
-type InputClaim = Option<terminal::linux::Claim>;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+type InputClaim = Option<terminal::unix::Claim>;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 type InputClaim = ();
 
 static PROCESS_STDIN: OnceLock<Arc<ConsoleInputBroker>> = OnceLock::new();
@@ -256,8 +256,8 @@ impl ConsoleInputBroker {
 
     async fn read_serialized(&self, all: bool) -> Result<String, HostError> {
         // One operation owns input; dropping its future releases the async lock.
-        #[cfg(target_os = "linux")]
-        let _claim = terminal::linux::console_claim(0)?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let _claim = terminal::unix::console_claim(0)?;
         let mut state = self.state.lock().await;
         loop {
             if !all && let Some(end) = state.buffered.find('\n') {
@@ -284,9 +284,9 @@ impl ConsoleInputState {
         }
         if !self.pending {
             if let Some(requests) = &self.requests {
-                #[cfg(target_os = "linux")]
-                let claim = terminal::linux::console_claim(0)?;
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                let claim = terminal::unix::console_claim(0)?;
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                 let claim = ();
                 requests
                     .try_send(claim)
@@ -333,8 +333,8 @@ async fn write_output_async(
 }
 
 fn write_output(stream: OutputStream, text: String, newline: bool) -> Result<(), HostError> {
-    #[cfg(target_os = "linux")]
-    let _claim = terminal::linux::console_claim(match stream {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _claim = terminal::unix::console_claim(match stream {
         OutputStream::Stdout => 1,
         OutputStream::Stderr => 2,
     })?;
