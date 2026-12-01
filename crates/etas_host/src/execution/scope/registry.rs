@@ -5,7 +5,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::super::{
@@ -53,6 +53,7 @@ impl Node {
 struct Registry {
     nodes: Vec<Node>,
     next_operation: u64,
+    cancellation_observers: Vec<mpsc::UnboundedSender<Arc<[ScopeId]>>>,
 }
 
 #[derive(Debug)]
@@ -100,6 +101,7 @@ impl ExecutionScope {
                 registry: Mutex::new(Registry {
                     nodes: vec![root],
                     next_operation: 0,
+                    cancellation_observers: Vec::new(),
                 }),
                 changed,
             }),
@@ -147,6 +149,34 @@ impl ExecutionScope {
     }
     pub fn cancel_source(&self) -> CancelSource {
         CancelSource::new(self.clone())
+    }
+
+    /// Receive the scope IDs whose cancellation became observable in this tree.
+    /// A late subscriber receives outstanding cancellations before later batches.
+    pub fn subscribe_cancellations(
+        &self,
+    ) -> Result<mpsc::UnboundedReceiver<Arc<[ScopeId]>>, HostError> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let mut registry = self.lock()?;
+        if self.stop_requested_in_tree() {
+            let active: Vec<_> = registry
+                .nodes
+                .iter()
+                .enumerate()
+                .filter_map(|(index, node)| {
+                    (!node.causes.is_empty() && node.terminal.is_none())
+                        .then_some(ScopeId(index as u64))
+                })
+                .collect();
+            if !active.is_empty() {
+                let _ = sender.send(active.into());
+            }
+        }
+        registry
+            .cancellation_observers
+            .retain(|observer| !observer.is_closed());
+        registry.cancellation_observers.push(sender);
+        Ok(receiver)
     }
 
     pub(crate) fn stop_requested_in_tree(&self) -> bool {
@@ -357,10 +387,14 @@ impl ExecutionScope {
         let cause = CancellationCause::new(self.id, reason);
         let mut pending = vec![self.id];
         let mut notifications = Vec::new();
+        let mut newly_cancelled = Vec::new();
         while let Some(id) = pending.pop() {
             let node = &mut registry.nodes[id.0 as usize];
             if node.state == ScopeState::Terminated || (id != self.id && node.cleanup_body) {
                 continue;
+            }
+            if node.causes.is_empty() {
+                newly_cancelled.push(id);
             }
             node.state = ScopeState::Stopping;
             if !node.causes.contains(&cause) {
@@ -374,6 +408,15 @@ impl ExecutionScope {
         self.tree.stop_requested.store(true, Ordering::Release);
         for token in notifications {
             token.cancel();
+        }
+        if !newly_cancelled.is_empty() {
+            let mut registry = self.lock()?;
+            if !registry.cancellation_observers.is_empty() {
+                let batch: Arc<[ScopeId]> = newly_cancelled.into();
+                registry
+                    .cancellation_observers
+                    .retain(|observer| observer.send(batch.clone()).is_ok());
+            }
         }
         self.notify();
         Ok(())
