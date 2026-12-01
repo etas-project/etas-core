@@ -33,7 +33,7 @@ fn poisoned_registry_is_a_host_error_not_a_panic() {
     let scope = ExecutionScope::new();
     let poison = scope.clone();
     let _ = std::thread::spawn(move || {
-        let _lock = poison.tree.registry.lock().unwrap();
+        let _lock = poison.0.tree.registry.lock().unwrap();
         panic!("inject registry poisoning");
     })
     .join();
@@ -45,4 +45,15 @@ fn poisoned_registry_is_a_host_error_not_a_panic() {
             .stop(CancellationReason::Requested)
             .is_err()
     );
+}
+
+#[test]
+fn settled_empty_children_leave_the_registry_after_the_last_handle_drops() {
+    let root = ExecutionScope::new_owned();
+    for _ in 0..1000 {
+        let child = root.child().unwrap();
+        child.finish_body(true).unwrap();
+        assert!(child.termination().unwrap().is_some());
+    }
+    assert_eq!(root.lock().unwrap().nodes.len(), 1);
 }

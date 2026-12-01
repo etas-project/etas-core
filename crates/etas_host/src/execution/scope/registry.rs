@@ -20,7 +20,7 @@ use crate::{HostError, HostErrorCode, HostRequestId, TraceContext};
 struct Node {
     cleanup_body: bool,
     parent: Option<ScopeId>,
-    children: Vec<ScopeId>,
+    children: BTreeSet<ScopeId>,
     token: CancellationToken,
     state: ScopeState,
     body_done: bool,
@@ -37,7 +37,7 @@ impl Node {
             cleanup_body: false,
             parent,
             token,
-            children: Vec::new(),
+            children: BTreeSet::new(),
             state: ScopeState::Running,
             body_done: false,
             body_claimed: false,
@@ -51,7 +51,8 @@ impl Node {
 
 #[derive(Debug)]
 struct Registry {
-    nodes: Vec<Node>,
+    nodes: BTreeMap<ScopeId, Node>,
+    next_scope: u64,
     next_operation: u64,
     cancellation_observers: Vec<mpsc::UnboundedSender<Arc<[ScopeId]>>>,
 }
@@ -66,13 +67,51 @@ struct Tree {
 /// All scopes share a short admission lock, never an I/O or cleanup lock.
 /// The tree owns child state; handles own the tree, with no strong back-reference cycle.
 #[derive(Clone, Debug)]
-pub struct ExecutionScope {
+pub struct ExecutionScope(Arc<ScopeHandle>);
+
+#[derive(Debug)]
+struct ScopeHandle {
+    parent: Option<ExecutionScope>,
     tree: Arc<Tree>,
     id: ScopeId,
 }
 
 pub(crate) fn invalid_state(message: &str) -> HostError {
     HostError::new(HostErrorCode::ProviderUnavailable, message)
+}
+
+impl std::ops::Index<ScopeId> for Registry {
+    type Output = Node;
+    fn index(&self, id: ScopeId) -> &Node {
+        &self.nodes[&id]
+    }
+}
+
+impl std::ops::IndexMut<ScopeId> for Registry {
+    fn index_mut(&mut self, id: ScopeId) -> &mut Node {
+        self.nodes.get_mut(&id).expect("registered execution scope")
+    }
+}
+
+impl Drop for ScopeHandle {
+    fn drop(&mut self) {
+        let Some(parent) = &self.parent else { return };
+        let Ok(mut registry) = self.tree.registry.lock() else {
+            return;
+        };
+        // Empty, joined leaves contribute no operation evidence to an ancestor.
+        // Descendants keep their parent's handle alive, as do all external waiters.
+        let node = &registry[self.id];
+        if node.children.is_empty()
+            && node
+                .terminal
+                .as_ref()
+                .is_some_and(|r| r.operations().is_empty())
+        {
+            registry.nodes.remove(&self.id);
+            registry[parent.id()].children.remove(&self.id);
+        }
+    }
 }
 
 impl Default for ExecutionScope {
@@ -95,52 +134,51 @@ impl ExecutionScope {
         let (changed, _) = watch::channel(0);
         let mut root = Node::new(None, CancellationToken::new());
         root.body_claimed = body_claimed;
-        Self {
+        Self(Arc::new(ScopeHandle {
+            parent: None,
             tree: Arc::new(Tree {
                 stop_requested: AtomicBool::new(false),
                 registry: Mutex::new(Registry {
-                    nodes: vec![root],
+                    nodes: BTreeMap::from([(ScopeId(0), root)]),
+                    next_scope: 1,
                     next_operation: 0,
                     cancellation_observers: Vec::new(),
                 }),
                 changed,
             }),
             id: ScopeId(0),
-        }
+        }))
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Registry>, HostError> {
-        self.tree
+        self.0
+            .tree
             .registry
             .lock()
             .map_err(|_| invalid_state("execution registry lock poisoned"))
     }
 
     fn notify(&self) {
-        self.tree
+        self.0
+            .tree
             .changed
             .send_modify(|version| *version = version.wrapping_add(1));
     }
 
     pub(crate) fn subscribe(&self) -> watch::Receiver<u64> {
-        self.tree.changed.subscribe()
+        self.0.tree.changed.subscribe()
     }
     pub fn id(&self) -> ScopeId {
-        self.id
+        self.0.id
     }
     pub(crate) fn parent(&self) -> Result<Option<Self>, HostError> {
-        Ok(self.lock()?.nodes[self.id.0 as usize]
-            .parent
-            .map(|id| Self {
-                tree: self.tree.clone(),
-                id,
-            }))
+        Ok(self.0.parent.clone())
     }
     /// Reserve the unique engine owner. A stopped-but-not-started invocation may
     /// still be claimed so its driver can publish cancellation without executing.
     pub fn claim_body(&self) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        let node = &mut registry.nodes[self.id.0 as usize];
+        let node = &mut registry[self.0.id];
         if node.body_claimed || node.body_done {
             return Err(invalid_state("execution scope already has a body owner"));
         }
@@ -162,10 +200,8 @@ impl ExecutionScope {
             let active: Vec<_> = registry
                 .nodes
                 .iter()
-                .enumerate()
-                .filter_map(|(index, node)| {
-                    (!node.causes.is_empty() && node.terminal.is_none())
-                        .then_some(ScopeId(index as u64))
+                .filter_map(|(id, node)| {
+                    (!node.causes.is_empty() && node.terminal.is_none()).then_some(*id)
                 })
                 .collect();
             if !active.is_empty() {
@@ -180,23 +216,20 @@ impl ExecutionScope {
     }
 
     pub(crate) fn stop_requested_in_tree(&self) -> bool {
-        self.tree.stop_requested.load(Ordering::Acquire)
+        self.0.tree.stop_requested.load(Ordering::Acquire)
     }
 
     pub fn signal(&self) -> Result<CancelSignal, HostError> {
-        let token = self.lock()?.nodes[self.id.0 as usize].token.clone();
+        let token = self.lock()?[self.0.id].token.clone();
         Ok(CancelSignal::new(self.clone(), token))
     }
 
     pub fn state(&self) -> Result<ScopeState, HostError> {
-        Ok(self.lock()?.nodes[self.id.0 as usize].state)
+        Ok(self.lock()?[self.0.id].state)
     }
 
     pub(crate) fn cause(&self) -> Result<Option<CancellationCause>, HostError> {
-        Ok(self.lock()?.nodes[self.id.0 as usize]
-            .causes
-            .first()
-            .cloned())
+        Ok(self.lock()?[self.0.id].causes.first().cloned())
     }
 
     pub fn child(&self) -> Result<Self, HostError> {
@@ -211,24 +244,29 @@ impl ExecutionScope {
 
     fn create_child(&self, cleanup_body: bool) -> Result<Self, HostError> {
         let mut registry = self.lock()?;
-        registry.check_admission(self.id, false)?;
-        let id = ScopeId(registry.nodes.len() as u64);
+        registry.check_admission(self.0.id, false)?;
+        let id = ScopeId(registry.next_scope);
+        registry.next_scope = registry
+            .next_scope
+            .checked_add(1)
+            .ok_or_else(|| invalid_state("execution scope identity exhausted"))?;
         let token = if cleanup_body {
             CancellationToken::new()
         } else {
-            registry.nodes[self.id.0 as usize].token.child_token()
+            registry[self.0.id].token.child_token()
         };
-        let mut child = Node::new(Some(self.id), token);
+        let mut child = Node::new(Some(self.0.id), token);
         child.cleanup_body = cleanup_body;
         child.body_claimed = cleanup_body;
-        registry.nodes.push(child);
-        registry.nodes[self.id.0 as usize].children.push(id);
+        registry.nodes.insert(id, child);
+        registry[self.0.id].children.insert(id);
         drop(registry);
         self.notify();
-        Ok(Self {
-            tree: self.tree.clone(),
+        Ok(Self(Arc::new(ScopeHandle {
+            tree: self.0.tree.clone(),
+            parent: Some(self.clone()),
             id,
-        })
+        })))
     }
 
     pub fn register(
@@ -239,7 +277,7 @@ impl ExecutionScope {
     ) -> Result<OperationRegistration, HostError> {
         let mut registry = self.lock()?;
         if let Some(parent) = parent {
-            let owner = registry.nodes[self.id.0 as usize]
+            let owner = registry[self.0.id]
                 .operations
                 .get(&parent)
                 .ok_or_else(|| invalid_state("operation parent is not owned by this scope"))?;
@@ -247,19 +285,19 @@ impl ExecutionScope {
                 return Err(invalid_state("operation parent is no longer active"));
             }
         }
-        registry.check_admission(self.id, parent.is_some())?;
+        registry.check_admission(self.0.id, parent.is_some())?;
         let id = OperationId(registry.next_operation);
         registry.next_operation = registry
             .next_operation
             .checked_add(1)
             .ok_or_else(|| invalid_state("execution operation identity exhausted"))?;
-        let node = &mut registry.nodes[self.id.0 as usize];
+        let node = &mut registry[self.0.id];
         let signal = CancelSignal::new(self.clone(), node.token.clone());
         node.operations.insert(
             id,
             OperationReport {
                 id,
-                scope: self.id,
+                scope: self.0.id,
                 parent,
                 request,
                 dispatched: false,
@@ -274,14 +312,14 @@ impl ExecutionScope {
         self.notify();
         Ok(OperationRegistration::new(
             self.clone(),
-            OperationContext::new(self.id, id, parent, request, trace, signal),
+            OperationContext::new(self.0.id, id, parent, request, trace, signal),
         ))
     }
 
     pub(crate) fn begin_dispatch(&self, operation: OperationId) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        registry.check_admission(self.id, true)?;
-        let record = registry.operation_mut(self.id, operation)?;
+        registry.check_admission(self.0.id, true)?;
+        let record = registry.operation_mut(self.0.id, operation)?;
         if record.dispatched || record.outcome.is_some() || record.owner_lost {
             return Err(invalid_state(
                 "operation cannot be dispatched twice or without its owner",
@@ -299,7 +337,7 @@ impl ExecutionScope {
         cleanup: Option<crate::execution::ResourceCleanup>,
     ) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        let record = registry.operation_mut(self.id, operation)?;
+        let record = registry.operation_mut(self.0.id, operation)?;
         if record.outcome.is_some() || record.owner_lost {
             return Err(invalid_state("operation completion has no active owner"));
         }
@@ -321,7 +359,7 @@ impl ExecutionScope {
         });
         record.cleanup = cleanup;
         record.cleanup_errors.extend(errors);
-        registry.settle(self.id);
+        registry.settle(self.0.id);
         drop(registry);
         self.notify();
         Ok(())
@@ -333,7 +371,7 @@ impl ExecutionScope {
         error: HostError,
     ) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        let record = registry.operation_mut(self.id, operation)?;
+        let record = registry.operation_mut(self.0.id, operation)?;
         if !record.dispatched || record.outcome.is_some() || record.owner_lost {
             return Err(invalid_state(
                 "cleanup evidence does not belong to an active operation",
@@ -347,12 +385,12 @@ impl ExecutionScope {
 
     pub(crate) fn abandon_operation(&self, operation: OperationId) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        let record = registry.operation_mut(self.id, operation)?;
+        let record = registry.operation_mut(self.0.id, operation)?;
         record.owner_lost = true;
         if !record.dispatched {
             record.outcome = Some(ExternalOutcome::NotDispatched);
         }
-        registry.settle(self.id);
+        registry.settle(self.0.id);
         drop(registry);
         self.notify();
         Ok(())
@@ -364,7 +402,7 @@ impl ExecutionScope {
         completed_units: u64,
     ) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        let record = registry.operation_mut(self.id, operation)?;
+        let record = registry.operation_mut(self.0.id, operation)?;
         if !record.dispatched
             || record.outcome.is_some()
             || record.owner_lost
@@ -384,13 +422,13 @@ impl ExecutionScope {
 
     pub(crate) fn request_stop(&self, reason: CancellationReason) -> Result<(), HostError> {
         let mut registry = self.lock()?;
-        let cause = CancellationCause::new(self.id, reason);
-        let mut pending = vec![self.id];
+        let cause = CancellationCause::new(self.0.id, reason);
+        let mut pending = vec![self.0.id];
         let mut notifications = Vec::new();
         let mut newly_cancelled = Vec::new();
         while let Some(id) = pending.pop() {
-            let node = &mut registry.nodes[id.0 as usize];
-            if node.state == ScopeState::Terminated || (id != self.id && node.cleanup_body) {
+            let node = &mut registry[id];
+            if node.state == ScopeState::Terminated || (id != self.0.id && node.cleanup_body) {
                 continue;
             }
             if node.causes.is_empty() {
@@ -405,7 +443,7 @@ impl ExecutionScope {
         }
         drop(registry);
         // Publish every descendant's cause before cancellation wakes any adapter.
-        self.tree.stop_requested.store(true, Ordering::Release);
+        self.0.tree.stop_requested.store(true, Ordering::Release);
         for token in notifications {
             token.cancel();
         }
@@ -428,7 +466,7 @@ impl ExecutionScope {
             self.request_stop(CancellationReason::ChildFailed)?;
         }
         let mut registry = self.lock()?;
-        let node = &mut registry.nodes[self.id.0 as usize];
+        let node = &mut registry[self.0.id];
         if node.body_done {
             return Err(invalid_state("execution scope body completed twice"));
         }
@@ -436,32 +474,30 @@ impl ExecutionScope {
         if node.state == ScopeState::Running {
             node.state = ScopeState::Draining;
         }
-        registry.settle(self.id);
+        registry.settle(self.0.id);
         drop(registry);
         self.notify();
         Ok(())
     }
 
     pub fn termination(&self) -> Result<Option<TerminationReport>, HostError> {
-        Ok(self.lock()?.nodes[self.id.0 as usize].terminal.clone())
+        Ok(self.lock()?[self.0.id].terminal.clone())
     }
 
     pub(crate) fn mark_resource(&self, operation: OperationId) -> Result<(), HostError> {
-        self.lock()?.nodes[self.id.0 as usize]
-            .resources
-            .insert(operation);
+        self.lock()?[self.0.id].resources.insert(operation);
         self.notify();
         Ok(())
     }
 
     pub(crate) fn resource_release_ready(&self, operation: OperationId) -> Result<bool, HostError> {
         let registry = self.lock()?;
-        let node = &registry.nodes[self.id.0 as usize];
+        let node = &registry[self.0.id];
         if node.state == ScopeState::Running
             || node
                 .children
                 .iter()
-                .any(|child| registry.nodes[child.0 as usize].terminal.is_none())
+                .any(|child| registry[*child].terminal.is_none())
         {
             return Ok(false);
         }
@@ -479,9 +515,9 @@ impl ExecutionScope {
             scopes: Vec::new(),
             operations: Vec::new(),
         };
-        let mut pending = vec![self.id];
+        let mut pending = vec![self.0.id];
         while let Some(id) = pending.pop() {
-            let node = &registry.nodes[id.0 as usize];
+            let node = &registry[id];
             if node.state != ScopeState::Terminated {
                 result.scopes.push(id);
             }
@@ -505,7 +541,7 @@ impl Registry {
     fn check_admission(&self, id: ScopeId, nested: bool) -> Result<(), HostError> {
         let mut next = Some(id);
         while let Some(current) = next {
-            let node = &self.nodes[current.0 as usize];
+            let node = &self[current];
             match node.state {
                 ScopeState::Stopping | ScopeState::Terminated => {
                     return Err(invalid_state("execution scope admission is closed"));
@@ -525,7 +561,7 @@ impl Registry {
         scope: ScopeId,
         id: OperationId,
     ) -> Result<&mut OperationReport, HostError> {
-        self.nodes[scope.0 as usize]
+        self[scope]
             .operations
             .get_mut(&id)
             .ok_or_else(|| invalid_state("operation is not registered in this scope"))
@@ -534,7 +570,7 @@ impl Registry {
     fn settle(&mut self, id: ScopeId) {
         // A dropped waiter delegates completion to its registered supervisors.
         // With no supervisor evidence, keep the lost owner pending instead.
-        let operations = &mut self.nodes[id.0 as usize].operations;
+        let operations = &mut self[id].operations;
         loop {
             let settled: Vec<_> = operations
                 .values()
@@ -565,14 +601,14 @@ impl Registry {
         }
         let mut next = Some(id);
         while let Some(id) = next {
-            let node = &self.nodes[id.0 as usize];
+            let node = &self[id];
             if !node.body_done
                 || node.terminal.is_some()
                 || node.operations.values().any(|op| op.outcome.is_none())
                 || node
                     .children
                     .iter()
-                    .any(|child| self.nodes[child.0 as usize].terminal.is_none())
+                    .any(|child| self[*child].terminal.is_none())
             {
                 break;
             }
@@ -590,13 +626,13 @@ impl Registry {
                 operations: node.operations.values().cloned().collect(),
             };
             for child in &node.children {
-                if let Some(child_report) = &self.nodes[child.0 as usize].terminal {
+                if let Some(child_report) = &self[*child].terminal {
                     report
                         .operations
                         .extend(child_report.operations.iter().cloned());
                 }
             }
-            let node = &mut self.nodes[id.0 as usize];
+            let node = &mut self[id];
             node.terminal = Some(report);
             node.state = ScopeState::Terminated;
             next = node.parent;
