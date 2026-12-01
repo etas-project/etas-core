@@ -95,21 +95,33 @@ impl std::ops::IndexMut<ScopeId> for Registry {
 
 impl Drop for ScopeHandle {
     fn drop(&mut self) {
-        let Some(parent) = &self.parent else { return };
-        let Ok(mut registry) = self.tree.registry.lock() else {
+        let mut parent = self.parent.take();
+        if parent.is_none() {
             return;
-        };
-        // Empty, joined leaves contribute no operation evidence to an ancestor.
-        // Descendants keep their parent's handle alive, as do all external waiters.
-        let node = &registry[self.id];
-        if node.children.is_empty()
-            && node
-                .terminal
-                .as_ref()
-                .is_some_and(|r| r.operations().is_empty())
-        {
-            registry.nodes.remove(&self.id);
-            registry[parent.id()].children.remove(&self.id);
+        }
+        let registry = self.tree.registry.lock();
+        let mut registry = registry.ok();
+        let mut id = self.id;
+        // Descendants keep their ancestors alive. Unwind the last references
+        // iteratively when dropping the final handle in a deep task tree.
+        while let Some(owner) = parent {
+            if let Some(registry) = registry.as_mut() {
+                let node = &registry[id];
+                if node.children.is_empty()
+                    && node
+                        .terminal
+                        .as_ref()
+                        .is_some_and(|r| r.operations().is_empty())
+                {
+                    registry.nodes.remove(&id);
+                    registry[owner.id()].children.remove(&id);
+                }
+            }
+            let Some(mut handle) = Arc::into_inner(owner.0) else {
+                break;
+            };
+            id = handle.id;
+            parent = handle.parent.take();
         }
     }
 }
