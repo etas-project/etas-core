@@ -46,6 +46,7 @@ impl SqliteMemoryClient {
         let limits = self.worker.limits.clone();
         let bytes = request.storage_size(&limits)?;
         let pending = match &request.operation {
+            crate::memory::MemoryWriteOperation::Batch(batch) => Some(batch.operation().clone()),
             crate::memory::MemoryWriteOperation::Mutate { key, mutation } => {
                 Some(mutation.operation_ref(&request.store, key.clone(), &limits)?)
             }

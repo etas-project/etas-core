@@ -105,7 +105,10 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<(), HostError> {
         region TEXT NOT NULL, path TEXT NOT NULL, operation TEXT NOT NULL, expires INTEGER NOT NULL,
         fingerprint TEXT NOT NULL, kind TEXT NOT NULL, version TEXT, expected TEXT, actual TEXT,
         PRIMARY KEY(region,path,operation));
-        CREATE INDEX IF NOT EXISTS memory_receipt_expiry ON memory_receipts(expires);",
+        CREATE INDEX IF NOT EXISTS memory_receipt_expiry ON memory_receipts(expires);
+        CREATE TABLE IF NOT EXISTS memory_batches (
+            operation TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, expires INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS memory_batch_expiry ON memory_batches(expires);",
     )
     .map_err(sqlite_error)?;
     if format.is_none_or(|format| format < 3) {

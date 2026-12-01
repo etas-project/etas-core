@@ -58,19 +58,19 @@ impl Blake3Output {
         return (m2, m6, m3, m10, m7, m0, m4, m13, m1, m11, m12, m5, m9, m14, m15, m8);
     }
 
-    flow compress(self, root: bool) -> Array<u128> ![] {
+    flow compress(self, root: bool) -> Array<u128> ![Error<std.runtime.error.IndexError>] {
         let flags = self.flags + if root { 8 } else { 0 };
         var state: Blake3Words = (
-            self.chaining[0]?.unwrap(), self.chaining[1]?.unwrap(), self.chaining[2]?.unwrap(), self.chaining[3]?.unwrap(),
-            self.chaining[4]?.unwrap(), self.chaining[5]?.unwrap(), self.chaining[6]?.unwrap(), self.chaining[7]?.unwrap(),
+            self.chaining[0], self.chaining[1], self.chaining[2], self.chaining[3],
+            self.chaining[4], self.chaining[5], self.chaining[6], self.chaining[7],
             1779033703, 3144134277, 1013904242, 2773480762,
             self.counter % 4294967296, self.counter / 4294967296, self.length, flags
         );
         var message: Blake3Words = (
-            self.block[0]?.unwrap(), self.block[1]?.unwrap(), self.block[2]?.unwrap(), self.block[3]?.unwrap(),
-            self.block[4]?.unwrap(), self.block[5]?.unwrap(), self.block[6]?.unwrap(), self.block[7]?.unwrap(),
-            self.block[8]?.unwrap(), self.block[9]?.unwrap(), self.block[10]?.unwrap(), self.block[11]?.unwrap(),
-            self.block[12]?.unwrap(), self.block[13]?.unwrap(), self.block[14]?.unwrap(), self.block[15]?.unwrap()
+            self.block[0], self.block[1], self.block[2], self.block[3],
+            self.block[4], self.block[5], self.block[6], self.block[7],
+            self.block[8], self.block[9], self.block[10], self.block[11],
+            self.block[12], self.block[13], self.block[14], self.block[15]
         );
         var remaining: usize = 7;
         while remaining > 1 {
@@ -84,22 +84,22 @@ impl Blake3Output {
 }
 
 impl Blake3 {
-    flow block(input: bytes, offset: usize, length: usize) -> Array<u128> ![] {
+    flow block(input: bytes, offset: usize, length: usize) -> Array<u128> ![Error<std.runtime.error.IndexError>] {
         var words: Array<u128> = [];
         var index = offset;
         let end = offset + length;
         while end - index >= 4 {
-            let word = input[index]?.unwrap().bits
-                + input[index + 1]?.unwrap().bits * 256
-                + input[index + 2]?.unwrap().bits * 65536
-                + input[index + 3]?.unwrap().bits * 16777216;
+            let word = input[index].bits
+                + input[index + 1].bits * 256
+                + input[index + 2].bits * 65536
+                + input[index + 3].bits * 16777216;
             words = words.push(word);
             index = index + 4;
         }
         if index < end {
-            var word = input[index]?.unwrap().bits;
-            if end - index > 1 { word = word + input[index + 1]?.unwrap().bits * 256; }
-            if end - index > 2 { word = word + input[index + 2]?.unwrap().bits * 65536; }
+            var word = input[index].bits;
+            if end - index > 1 { word = word + input[index + 1].bits * 256; }
+            if end - index > 2 { word = word + input[index + 2].bits * 65536; }
             words = words.push(word);
         }
         while words.length < 16 { words = words.push(0); }
@@ -112,15 +112,15 @@ impl Blake3 {
         var start: u128 = 1;
         while length - consumed > 64 {
             let output = Blake3Output {
-                chaining= chaining, block= Blake3.block(input, offset + consumed, 64),
+                chaining= chaining, block= Blake3.block(input, offset + consumed, 64)?.unwrap(),
                 counter= counter, length= 64, flags= flags + start,
             };
-            chaining = output.compress(false);
+            chaining = output.compress(false)?.unwrap();
             consumed = consumed + 64;
             start = 0;
         }
         return Blake3Output {
-            chaining= chaining, block= Blake3.block(input, offset + consumed, length - consumed),
+            chaining= chaining, block= Blake3.block(input, offset + consumed, length - consumed)?.unwrap(),
             counter= counter, length= (length - consumed).bits, flags= flags + start + 2,
         };
     }
@@ -134,12 +134,12 @@ impl Blake3 {
         var offset: usize = 0;
         var counter: u128 = 0;
         while input.length - offset > 1024 {
-            var chaining = Blake3.chunk(input, offset, 1024, counter, key, flags).compress(false);
+            var chaining = Blake3.chunk(input, offset, 1024, counter, key, flags).compress(false)?.unwrap();
             var chunks = counter + 1;
             while chunks % 2 == 0 {
                 match stack {
                     left :: tail => {
-                        chaining = Blake3.parent(left, chaining, key, flags).compress(false);
+                        chaining = Blake3.parent(left, chaining, key, flags).compress(false)?.unwrap();
                         stack = tail;
                     },
                     [] => std.core.abort("BLAKE3 tree stack invariant"),
@@ -152,10 +152,10 @@ impl Blake3 {
         }
         var output = Blake3.chunk(input, offset, input.length - offset, counter, key, flags);
         for left in stack {
-            output = Blake3.parent(left, output.compress(false), key, flags);
+            output = Blake3.parent(left, output.compress(false)?.unwrap(), key, flags);
         }
         var bytes_out: Array<u8> = [];
-        for word in output.compress(true) {
+        for word in output.compress(true)?.unwrap() {
             bytes_out = bytes_out.extend([
                 u8 { bits= word % 256 }, u8 { bits= (word / 256) % 256 },
                 u8 { bits= (word / 65536) % 256 }, u8 { bits= word / 16777216 },
@@ -170,7 +170,7 @@ impl Blake3 {
 
     public flow derive_key(context: string, input: bytes) -> Digest ![] {
         let context_key = Blake3.hash_internal(context.utf8, BLAKE3_IV, 32);
-        let words = Blake3.block(context_key, 0, 32);
+        let words = Blake3.block(context_key, 0, 32)?.unwrap();
         var key: Array<u128> = [];
         var index: usize = 0;
         while index < 8 {

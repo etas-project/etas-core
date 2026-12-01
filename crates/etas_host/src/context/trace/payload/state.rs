@@ -125,6 +125,17 @@ impl HostTraceRequest for crate::memory::MemoryWriteRequest {
     fn trace_payload(&self) -> HostTracePayload {
         use crate::memory::{MemoryMutation, MemoryWriteOperation};
         let (action, operation) = match &self.operation {
+            MemoryWriteOperation::Batch(batch) => (
+                "Memory.commit_batch",
+                variant(
+                    "Batch",
+                    vec![
+                        HostValue::String(batch.operation().key.as_str().into()),
+                        HostValue::String(batch.operation().request_fingerprint.clone()),
+                        HostValue::UInt(batch.members().len() as u128),
+                    ],
+                ),
+            ),
             MemoryWriteOperation::Mutate { key, mutation } => {
                 let value = match mutation {
                     MemoryMutation::Put {

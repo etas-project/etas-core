@@ -32,6 +32,7 @@ pub struct MemoryWriteRequest {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MemoryWriteOperation {
+    Batch(super::MemoryWriteBatch),
     Mutate {
         key: StorageOperationKey,
         mutation: MemoryMutation,

@@ -382,3 +382,84 @@ async fn receipt_reconciliation_applies_current_decode_limits() {
     };
     assert!(client.write(lookup).await.unwrap().result.is_err());
 }
+
+#[tokio::test]
+async fn cross_store_batch_rolls_back_conflicts_and_replays_original_receipts() {
+    async fn verify(client: impl MemoryClient<Error = HostError>) {
+        let limits = StorageLimits::default();
+        let first = prepare();
+        let mut other = store();
+        other.region.stable_id = "another-region".into();
+        let write = |condition| {
+            MemoryWriteIntent::prepare_put(other.clone(), key(), key(), condition, &limits).unwrap()
+        };
+        let group = |second: MemoryWriteIntent| {
+            let members = [&first, &second];
+            let mut digest = blake3::Hasher::new();
+            digest.update(b"etas.memory.batch.v1");
+            for member in members {
+                digest.update(member.operation_ref().key.as_str().as_bytes());
+                digest.update(member.operation_ref().request_fingerprint.as_bytes());
+            }
+            let reference = StorageOperationRef {
+                key: StorageOperationKey::new(std::time::Duration::from_secs(60)).unwrap(),
+                request_fingerprint: digest.finalize().to_hex().to_string(),
+            };
+            let wires = members.map(|member| member.encode(&limits).unwrap());
+            let mut request = request(first.clone());
+            request.operation = MemoryWriteOperation::Batch(
+                MemoryWriteBatch::decode(reference, wires.iter().map(String::as_str), &limits)
+                    .unwrap(),
+            );
+            request.authority.grants = vec![
+                HostActionGrant::allow("Memory", "commit_batch"),
+                HostActionGrant::allow("Memory", "write"),
+            ];
+            request
+        };
+        let conflict = group(write(WriteCondition::Exists));
+        let rejected = client
+            .write(conflict.clone())
+            .await
+            .unwrap()
+            .result
+            .unwrap();
+        assert!(matches!(
+            rejected,
+            MemoryWriteResult::Outcome(WriteOutcome::NotCommitted {
+                reason: MemoryNotCommitted::Conflict { .. },
+                ..
+            })
+        ));
+        assert_eq!(read(&client).await, MemoryResult::None);
+        let second = write(WriteCondition::Missing);
+        let batch = group(second.clone());
+        let mut restricted = batch.clone();
+        restricted.authority.grants[1] = HostActionGrant::allow_with_args(
+            "Memory",
+            "write",
+            vec![ActionArgPattern::Prefix(vec![store().region.stable_id])],
+        );
+        assert_eq!(
+            client.write(restricted).await.unwrap_err().code,
+            HostErrorCode::AuthorityDenied
+        );
+        let result = client.write(batch.clone()).await.unwrap().result.unwrap();
+        assert!(matches!(
+            result,
+            MemoryWriteResult::Outcome(WriteOutcome::Committed(_))
+        ));
+        assert_eq!(client.write(batch).await.unwrap().result.unwrap(), result);
+        assert_eq!(
+            client.write(conflict).await.unwrap().result.unwrap(),
+            rejected
+        );
+        assert_eq!(
+            commit(&client, second.clone()).await.operation,
+            *second.operation_ref()
+        );
+    }
+    verify(InMemoryMemoryClient::new()).await;
+    let directory = TestWorkspace::create("cross-store-batch").unwrap();
+    verify(SqliteMemoryClient::open(directory.path().join("db")).unwrap()).await;
+}

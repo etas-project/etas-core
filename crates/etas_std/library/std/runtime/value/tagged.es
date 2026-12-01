@@ -121,17 +121,18 @@ impl TaggedWriter {
             Data.Bytes(value) => {
                 self.raw("{\"kind\":\"bytes\",\"value\":[");
                 if value.length > 0 {
+                    let elements = BYTE_ELEMENTS;
                     let last = value.length - 1;
                     var index: usize = 0;
                     while last - index >= 4 {
-                        self.raw(BYTE_ELEMENTS[value[index]?.unwrap()]?.unwrap()
-                            + BYTE_ELEMENTS[value[index + 1]?.unwrap()]?.unwrap()
-                            + BYTE_ELEMENTS[value[index + 2]?.unwrap()]?.unwrap()
-                            + BYTE_ELEMENTS[value[index + 3]?.unwrap()]?.unwrap());
+                        self.raw(elements[value[index]?.unwrap()]?.unwrap()
+                            + elements[value[index + 1]?.unwrap()]?.unwrap()
+                            + elements[value[index + 2]?.unwrap()]?.unwrap()
+                            + elements[value[index + 3]?.unwrap()]?.unwrap());
                         index = index + 4;
                     }
                     while index < last {
-                        self.raw(BYTE_ELEMENTS[value[index]?.unwrap()]?.unwrap());
+                        self.raw(elements[value[index]?.unwrap()]?.unwrap());
                         index = index + 1;
                     }
                     self.raw(std.text.from_u8(value[last]?.unwrap()));

@@ -15,6 +15,7 @@ impl MemoryDatabase<'_> {
         request: MemoryWriteOperation,
     ) -> Result<MemoryWriteResult, HostError> {
         match request {
+            MemoryWriteOperation::Batch(batch) => self.execute_batch(batch),
             MemoryWriteOperation::Reconcile { operation } => {
                 operation.validate()?;
                 if operation.key.is_expired()? {
@@ -49,77 +50,9 @@ impl MemoryDatabase<'_> {
                                 });
                             }
                         }
-                        tx.execute(
-                            "DELETE FROM memory_receipts WHERE expires<=?1",
-                            [crate::storage::receipt::now()? as i64],
-                        )
-                        .map_err(sqlite_error)?;
-                        let maximum = i64::try_from(self.limits.max_receipts)
-                            .map_err(|_| crate::memory::write::limit_error())?;
-                        let count: i64 = tx
-                            .query_row(
-                                "SELECT COUNT(*) FROM (SELECT 1 FROM memory_receipts LIMIT ?1)",
-                                [maximum],
-                                |row| row.get(0),
-                            )
-                            .map_err(sqlite_error)?;
-                        if count >= maximum {
-                            return Err(crate::memory::write::limit_error());
-                        }
-                        let used: i64 = tx.query_row(
-                        "SELECT COALESCE(SUM(?1 + 2 * (length(CAST(region AS BLOB)) + length(CAST(path AS BLOB)) + length(CAST(operation AS BLOB)) + length(CAST(fingerprint AS BLOB)) + COALESCE(length(CAST(key_json AS BLOB)),0) + COALESCE(length(CAST(schema_fingerprint AS BLOB)),0))), 0) FROM memory_receipts",
-                        [crate::storage::receipt_budget::FIXED_BYTES as i64], |row| row.get(0)
-                    ).map_err(sqlite_error)?;
-                        let path = store_path_key(store)?;
-                        let key =
-                            crate::value::tagged::encode_with_limits(&target.key, self.limits)?;
-                        let charge = crate::storage::receipt_budget::charge([
-                            store.region.stable_id.as_str(),
-                            path.as_str(),
-                            operation.key.as_str(),
-                            operation.request_fingerprint.as_str(),
-                            key.as_str(),
-                            store.region.schema_fingerprint.as_deref().unwrap_or(""),
-                        ])?;
-                        crate::storage::receipt_budget::admit(
-                            self.limits,
-                            usize::try_from(used)
-                                .map_err(|_| crate::storage::receipt_budget::exceeded())?,
-                            charge,
-                        )?;
-                        let result =
-                            super::write::apply_mutation(tx, store, mutation, self.limits)?;
-                        let outcome = match result {
-                            MemoryResult::Written { version } => {
-                                WriteOutcome::Committed(MemoryWriteReceipt {
-                                    operation: operation.clone(),
-                                    target,
-                                    change: MemoryWriteChange::Written { version },
-                                    durability: StorageDurability::SqliteWalFull,
-                                })
-                            }
-                            MemoryResult::Deleted { version } => {
-                                WriteOutcome::Committed(MemoryWriteReceipt {
-                                    operation: operation.clone(),
-                                    target,
-                                    change: MemoryWriteChange::Deleted { tombstone: version },
-                                    durability: StorageDurability::SqliteWalFull,
-                                })
-                            }
-                            MemoryResult::Conflict(conflict) => WriteOutcome::NotCommitted {
-                                operation: operation.clone(),
-                                reason: MemoryNotCommitted::Conflict {
-                                    expected: conflict.expected,
-                                    actual: conflict.actual,
-                                    current_value: conflict.current_value,
-                                },
-                            },
-                            MemoryResult::Unchanged => WriteOutcome::NotCommitted {
-                                operation: operation.clone(),
-                                reason: MemoryNotCommitted::Unchanged,
-                            },
-                            _ => return Err(invalid_receipt()),
-                        };
+                        let mut budget = ReceiptBudget::load(tx, self.limits)?;
+                        budget.reserve(self.limits, store, &target, &operation)?;
+                        let outcome = apply(tx, store, mutation, target, &operation, self.limits)?;
                         persist(tx, store, &outcome, self.limits)?;
                         if let Some(context) = self.operation {
                             context.check()?;
@@ -137,6 +70,225 @@ impl MemoryDatabase<'_> {
                 Ok(MemoryWriteResult::Outcome(outcome))
             }
         }
+    }
+}
+
+struct ReceiptBudget {
+    count: usize,
+    used: usize,
+}
+
+impl ReceiptBudget {
+    fn load(tx: &Connection, limits: &crate::StorageLimits) -> Result<Self, HostError> {
+        tx.execute(
+            "DELETE FROM memory_receipts WHERE expires<=?1",
+            [crate::storage::receipt::now()? as i64],
+        )
+        .map_err(sqlite_error)?;
+        tx.execute(
+            "DELETE FROM memory_batches WHERE expires<=?1",
+            [crate::storage::receipt::now()? as i64],
+        )
+        .map_err(sqlite_error)?;
+        let maximum =
+            i64::try_from(limits.max_receipts).map_err(|_| crate::memory::write::limit_error())?;
+        let count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM (SELECT 1 FROM memory_receipts LIMIT ?1)",
+                [maximum],
+                |row| row.get(0),
+            )
+            .map_err(sqlite_error)?;
+        if count >= maximum {
+            return Err(crate::memory::write::limit_error());
+        }
+        let used: i64 = tx.query_row(
+    "SELECT COALESCE(SUM(?1 + 2 * (length(CAST(region AS BLOB)) + length(CAST(path AS BLOB)) + length(CAST(operation AS BLOB)) + length(CAST(fingerprint AS BLOB)) + COALESCE(length(CAST(key_json AS BLOB)),0) + COALESCE(length(CAST(schema_fingerprint AS BLOB)),0))), 0) FROM memory_receipts",
+    [crate::storage::receipt_budget::FIXED_BYTES as i64], |row| row.get(0)
+).map_err(sqlite_error)?;
+
+        Ok(Self {
+            count: count as usize,
+            used: usize::try_from(used).map_err(|_| crate::storage::receipt_budget::exceeded())?,
+        })
+    }
+    fn reserve(
+        &mut self,
+        limits: &crate::StorageLimits,
+        store: &StoreRef,
+        target: &MemoryWriteTarget,
+        operation: &StorageOperationRef,
+    ) -> Result<(), HostError> {
+        if self.count >= limits.max_receipts {
+            return Err(crate::memory::write::limit_error());
+        }
+        let charge = receipt_charge(limits, store, target, operation)?;
+        crate::storage::receipt_budget::admit(limits, self.used, charge)?;
+        self.count += 1;
+        self.used += charge;
+        Ok(())
+    }
+}
+
+fn receipt_charge(
+    limits: &crate::StorageLimits,
+    store: &StoreRef,
+    target: &MemoryWriteTarget,
+    operation: &StorageOperationRef,
+) -> Result<usize, HostError> {
+    let path = store_path_key(store)?;
+    let key = crate::value::tagged::encode_with_limits(&target.key, limits)?;
+    crate::storage::receipt_budget::charge([
+        store.region.stable_id.as_str(),
+        path.as_str(),
+        operation.key.as_str(),
+        operation.request_fingerprint.as_str(),
+        key.as_str(),
+        store.region.schema_fingerprint.as_deref().unwrap_or(""),
+    ])
+}
+
+fn apply(
+    tx: &Connection,
+    store: &StoreRef,
+    mutation: crate::memory::MemoryMutation,
+    target: MemoryWriteTarget,
+    operation: &StorageOperationRef,
+    limits: &crate::StorageLimits,
+) -> Result<MemoryWriteOutcome, HostError> {
+    let result = super::write::apply_mutation(tx, store, mutation, limits)?;
+    Ok(match result {
+        MemoryResult::Written { version } => WriteOutcome::Committed(MemoryWriteReceipt {
+            operation: operation.clone(),
+            target,
+            change: MemoryWriteChange::Written { version },
+            durability: StorageDurability::SqliteWalFull,
+        }),
+        MemoryResult::Deleted { version } => WriteOutcome::Committed(MemoryWriteReceipt {
+            operation: operation.clone(),
+            target,
+            change: MemoryWriteChange::Deleted { tombstone: version },
+            durability: StorageDurability::SqliteWalFull,
+        }),
+        MemoryResult::Conflict(conflict) => WriteOutcome::NotCommitted {
+            operation: operation.clone(),
+            reason: MemoryNotCommitted::Conflict {
+                expected: conflict.expected,
+                actual: conflict.actual,
+                current_value: conflict.current_value,
+            },
+        },
+        MemoryResult::Unchanged => WriteOutcome::NotCommitted {
+            operation: operation.clone(),
+            reason: MemoryNotCommitted::Unchanged,
+        },
+        _ => return Err(invalid_receipt()),
+    })
+}
+
+impl MemoryDatabase<'_> {
+    fn execute_batch(
+        &mut self,
+        batch: crate::memory::MemoryWriteBatch,
+    ) -> Result<MemoryWriteResult, HostError> {
+        let operation = batch.operation();
+        let store = batch.anchor();
+        let staged =
+            crate::storage::sqlite::write_transaction(self.connection, operation.clone(), |tx| {
+                operation
+                    .key
+                    .validate_window(self.limits.max_receipt_retention_seconds)?;
+                use rusqlite::OptionalExtension;
+                let stored: Option<String> = tx
+                    .query_row(
+                        "SELECT fingerprint FROM memory_batches WHERE operation=?1",
+                        [operation.key.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(sqlite_error)?;
+                if let Some(fingerprint) = stored {
+                    if fingerprint != operation.request_fingerprint {
+                        return Err(crate::memory::write::mismatch());
+                    }
+                    return lookup(tx, store, operation, self.limits)?
+                        .map(Into::into)
+                        .ok_or_else(invalid_receipt);
+                }
+                if lookup(tx, store, operation, self.limits)?.is_some() {
+                    return Err(crate::memory::write::mismatch());
+                }
+                tx.execute(
+                    "INSERT INTO memory_batches(operation, fingerprint, expires) VALUES (?1,?2,?3)",
+                    rusqlite::params![
+                        operation.key.as_str(),
+                        operation.request_fingerprint,
+                        operation.key.expires_at() as i64
+                    ],
+                )
+                .map_err(sqlite_error)?;
+                let mut budget = ReceiptBudget::load(tx, self.limits)?;
+                let anchor = batch.members()[0].mutation().target(store);
+                budget.reserve(self.limits, store, &anchor, operation)?;
+                tx.execute_batch("SAVEPOINT batch_members")
+                    .map_err(sqlite_error)?;
+                let mut first = None;
+                for intent in batch.members() {
+                    let reference = intent.operation_ref();
+                    reference
+                        .key
+                        .validate_window(self.limits.max_receipt_retention_seconds)?;
+                    if lookup(tx, intent.store(), reference, self.limits)?.is_some() {
+                        return Err(crate::memory::write::mismatch());
+                    }
+                    let target = intent.mutation().target(intent.store());
+                    budget.reserve(self.limits, intent.store(), &target, reference)?;
+                    let outcome = apply(
+                        tx,
+                        intent.store(),
+                        intent.mutation().clone(),
+                        target,
+                        reference,
+                        self.limits,
+                    )?;
+                    if let WriteOutcome::NotCommitted { reason, .. } = outcome {
+                        tx.execute_batch("ROLLBACK TO batch_members; RELEASE batch_members")
+                            .map_err(sqlite_error)?;
+                        let rejected = WriteOutcome::NotCommitted {
+                            operation: operation.clone(),
+                            reason,
+                        };
+                        persist(tx, store, &rejected, self.limits)?;
+                        if let Some(context) = self.operation {
+                            context.check()?;
+                        }
+                        return Ok(rejected);
+                    }
+                    persist(tx, intent.store(), &outcome, self.limits)?;
+                    if first.is_none() {
+                        first = Some(outcome);
+                    }
+                }
+                tx.execute_batch("RELEASE batch_members")
+                    .map_err(sqlite_error)?;
+                let Some(WriteOutcome::Committed(mut receipt)) = first else {
+                    return Err(invalid_receipt());
+                };
+                receipt.operation = operation.clone();
+                let result = WriteOutcome::Committed(receipt);
+                persist(tx, store, &result, self.limits)?;
+                if let Some(context) = self.operation {
+                    context.check()?;
+                }
+                Ok(result)
+            });
+        Ok(MemoryWriteResult::Outcome(match staged {
+            WriteOutcome::Committed(result) => result,
+            WriteOutcome::NotCommitted { operation, reason } => rejected(operation, reason),
+            WriteOutcome::Unknown { operation, error } => {
+                WriteOutcome::Unknown { operation, error }
+            }
+        }))
     }
 }
 

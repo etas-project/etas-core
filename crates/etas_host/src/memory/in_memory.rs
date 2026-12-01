@@ -19,6 +19,7 @@ pub struct InMemoryMemoryClient {
     executor: crate::storage::volatile::VolatileExecutor,
     stores: Arc<RwLock<BTreeMap<StoreKey, MemoryStore>>>,
     limits: crate::StorageLimits,
+    batch_keys: Arc<std::sync::Mutex<BTreeMap<crate::StorageOperationKey, String>>>,
     receipts: Arc<std::sync::Mutex<BTreeMap<(StoreKey, String), super::MemoryConfirmedOutcome>>>,
 }
 
@@ -169,11 +170,22 @@ impl InMemoryMemoryClient {
         value: HostValue,
         condition: WriteCondition,
     ) -> Result<MemoryResult, HostError> {
+        let mut stores = self.stores.write().map_err(lock_error)?;
+        self.put_locked(&mut stores, store, key_value, value, condition)
+    }
+
+    fn put_locked(
+        &self,
+        stores: &mut BTreeMap<StoreKey, MemoryStore>,
+        store: &StoreRef,
+        key_value: HostValue,
+        value: HostValue,
+        condition: WriteCondition,
+    ) -> Result<MemoryResult, HostError> {
         self.limits.value_size(&key_value)?;
         self.limits.value_size(&value)?;
         let key = canonical_key(&key_value, &self.limits)?;
         canonical_key(&value, &self.limits)?;
-        let mut stores = self.stores.write().map_err(lock_error)?;
         let identity = store_key(store);
         if let Some(state) = stores.get(&identity) {
             state.validate_schema(store)?;
@@ -209,9 +221,19 @@ impl InMemoryMemoryClient {
         key_value: HostValue,
         condition: WriteCondition,
     ) -> Result<MemoryResult, HostError> {
+        let mut stores = self.stores.write().map_err(lock_error)?;
+        self.delete_locked(&mut stores, store, key_value, condition)
+    }
+
+    fn delete_locked(
+        &self,
+        stores: &mut BTreeMap<StoreKey, MemoryStore>,
+        store: &StoreRef,
+        key_value: HostValue,
+        condition: WriteCondition,
+    ) -> Result<MemoryResult, HostError> {
         self.limits.value_size(&key_value)?;
         let key = canonical_key(&key_value, &self.limits)?;
-        let mut stores = self.stores.write().map_err(lock_error)?;
         let state = stores.get_mut(&store_key(store));
         if let Some(state) = state.as_ref() {
             state.validate_schema(store)?;

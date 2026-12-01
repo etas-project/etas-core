@@ -64,6 +64,8 @@ public effect Command {
 @std.role("std.effects.Memory")
 public effect Memory {
     @default_handler
+    action commit_batch(operation: std.memory.StorageOperationRef, intents: Array<string>) -> std.memory.WriteOutcome<std.memory.MemoryWriteReceipt<bytes>, std.memory.MemoryWriteRejection> ![Error<std.memory.StorageError>];
+    @default_handler
     action<K, V> read<Place: std.memory.MemoryPlace>(store: std.memory.Store<K, V>, request: std.memory.ReadRequest<bytes>) -> std.memory.ReadResult<bytes, bytes> ![Error<std.memory.StorageError>];
     @default_handler
     action<K, V> write<Place: std.memory.MemoryPlace>(store: std.memory.Store<K, V>, operation: std.memory.StorageOperationRef, request: std.memory.WriteRequest<bytes, bytes>, wire: string) -> std.memory.WriteOutcome<std.memory.MemoryWriteReceipt<bytes>, std.memory.MemoryWriteRejection> ![Error<std.memory.StorageError>];

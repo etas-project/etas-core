@@ -86,6 +86,10 @@ impl MemoryWriteRequest {
     pub(crate) fn storage_size(&self, limits: &StorageLimits) -> Result<usize, HostError> {
         let mut size = store_size(&self.store, limits)?;
         match &self.operation {
+            MemoryWriteOperation::Batch(batch) => {
+                batch.authorize(&self.authority)?;
+                add(&mut size, batch.storage_size(&self.store, limits)?, limits)?;
+            }
             MemoryWriteOperation::Mutate { key, mutation } => {
                 add(&mut size, key.as_str().len(), limits)?;
                 let (MemoryMutation::Put { key, condition, .. }

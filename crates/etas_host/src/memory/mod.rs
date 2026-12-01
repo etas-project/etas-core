@@ -1,3 +1,5 @@
+pub use batch::MemoryWriteBatch;
+mod batch;
 mod client;
 mod cursor;
 mod in_memory;
