@@ -15,6 +15,11 @@ impl WidthPolicy {
     }
 
     flow cluster(self, part: string) -> Result<usize, DisplayError> ![] {
+        if part.length == 1 {
+            let byte = part.utf8[0]?.unwrap();
+            if byte < 32 || byte == 127 { return Err(DisplayError.ControlCharacter); }
+            return Ok(1);
+        }
         var width: usize = 0;
         var emoji = false;
         var eligible = false;

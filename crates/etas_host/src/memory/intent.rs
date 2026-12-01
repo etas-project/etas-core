@@ -8,11 +8,38 @@ use crate::{
 };
 
 /// Immutable data and pre-dispatch identity, without authority or live resources.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct MemoryWriteIntent {
     store: StoreRef,
     mutation: MemoryMutation,
     operation: StorageOperationRef,
+    // These are the limits used to verify this immutable mutation's fingerprint.
+    fingerprint_limits: FingerprintLimits,
+}
+
+#[derive(Clone, Copy)]
+struct FingerprintLimits {
+    bytes: usize,
+    nodes: usize,
+    depth: usize,
+}
+
+impl From<&StorageLimits> for FingerprintLimits {
+    fn from(limits: &StorageLimits) -> Self {
+        Self {
+            bytes: limits.max_value_bytes,
+            nodes: limits.max_nodes,
+            depth: limits.max_depth,
+        }
+    }
+}
+
+impl PartialEq for MemoryWriteIntent {
+    fn eq(&self, other: &Self) -> bool {
+        self.store == other.store
+            && self.mutation == other.mutation
+            && self.operation == other.operation
+    }
 }
 
 impl std::fmt::Debug for MemoryWriteIntent {
@@ -64,6 +91,7 @@ impl MemoryWriteIntent {
             store,
             mutation,
             operation,
+            fingerprint_limits: limits.into(),
         };
         // Preparation promises a bounded transportable intent, not just a
         // mutation whose payload fits when the envelope is ignored.
@@ -90,9 +118,19 @@ impl MemoryWriteIntent {
 
     pub fn decode(encoded: &str, limits: &StorageLimits) -> Result<Self, HostError> {
         limits.validate()?;
-        let intent = codec::decode(encoded, limits)?;
-        intent.validate(limits)?;
-        Ok(intent)
+        let (store, mutation, operation) = codec::decode(encoded, limits)?;
+        validate_target(&store)?;
+        operation.validate()?;
+        let expected = mutation.operation_ref(&store, operation.key.clone(), limits)?;
+        if expected != operation {
+            return Err(super::write::mismatch());
+        }
+        Ok(Self {
+            store,
+            mutation,
+            operation,
+            fingerprint_limits: limits.into(),
+        })
     }
 
     /// The caller supplies the current invocation's authority, trace and budget.
@@ -124,13 +162,14 @@ impl MemoryWriteIntent {
 
     pub fn validate(&self, limits: &StorageLimits) -> Result<(), HostError> {
         limits.validate()?;
-        validate_target(&self.store)?;
-        self.operation.validate()?;
-        let expected =
+        let verified = self.fingerprint_limits;
+        if limits.max_value_bytes < verified.bytes
+            || limits.max_nodes < verified.nodes
+            || limits.max_depth < verified.depth
+        {
+            // A caller can submit with a tighter budget than the decoder used.
             self.mutation
                 .operation_ref(&self.store, self.operation.key.clone(), limits)?;
-        if expected != self.operation {
-            return Err(super::write::mismatch());
         }
         Ok(())
     }

@@ -52,7 +52,7 @@ pub(super) fn encode(
 pub(super) fn decode(
     encoded: &str,
     limits: &StorageLimits,
-) -> Result<MemoryWriteIntent, HostError> {
+) -> Result<(StoreRef, MemoryMutation, StorageOperationRef), HostError> {
     let HostValue::Record(fields) = crate::value::tagged::decode_with_limits(encoded, limits)?
     else {
         return Err(invalid());
@@ -113,8 +113,8 @@ pub(super) fn decode(
             condition,
         }
     };
-    Ok(MemoryWriteIntent {
-        store: StoreRef {
+    Ok((
+        StoreRef {
             region: crate::MemoryRegionRef {
                 stable_id: region,
                 schema_fingerprint: schema,
@@ -123,7 +123,7 @@ pub(super) fn decode(
         },
         mutation,
         operation,
-    })
+    ))
 }
 
 fn decode_condition(value: HostValue) -> Result<WriteCondition, HostError> {

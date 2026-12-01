@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "etas_host"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "arboard",
  "blake3",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "etas_std"
-version = "0.12.4"
+version = "0.12.5"
 dependencies = [
  "blake3",
  "etas_code",

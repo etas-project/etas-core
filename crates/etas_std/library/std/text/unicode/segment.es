@@ -10,6 +10,9 @@ let GRAPHEME_DATA = GraphemeData {};
 impl GraphemeData {
     flow properties(self, scalar: char) -> GraphemeProperties ![] {
         let code = scalar.to_u32();
+        if code >= 32 && code < 127 {
+            return GraphemeProperties { kind= Gcb.Other, indic= Incb.None, pictographic= false };
+        }
         let index = usize { bits= code.bits } / 256 * 2;
         let page = (GRAPHEME_INDEX.get(index).unwrap().bits - 48) * 32 + (GRAPHEME_INDEX.get(index + 1).unwrap().bits - 48);
         let value = GRAPHEME_PAGES.get(usize { bits= page }).unwrap().get(usize { bits= code.bits % 256 }).unwrap().bits - 48;
@@ -37,6 +40,7 @@ impl GraphemeContext {
     flow breaks(self, properties: GraphemeProperties) -> bool ![] {
         let previous = match self.previous { Some(kind) => kind, None => { return false; } };
         let current = properties.kind;
+        if previous == Gcb.Other && current == Gcb.Other && !self.conjunct { return true; }
         if previous == Gcb.CR && current == Gcb.LF { return false; }
         if previous == Gcb.Control || previous == Gcb.CR || previous == Gcb.LF
             || current == Gcb.Control || current == Gcb.CR || current == Gcb.LF {
