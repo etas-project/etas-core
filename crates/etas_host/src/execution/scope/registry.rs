@@ -13,7 +13,10 @@ use super::super::{
     OperationContext, OperationId, OperationRegistration, OperationReport, PendingWork,
     ScopeOutcome, TerminationReport,
 };
-use super::{ScopeId, ScopeState};
+use super::{
+    ScopeId, ScopeState,
+    history::{Batch, History, RetiredScope},
+};
 use crate::{HostError, HostErrorCode, HostRequestId, TraceContext};
 
 #[derive(Debug)]
@@ -28,7 +31,7 @@ struct Node {
     causes: Vec<CancellationCause>,
     operations: BTreeMap<OperationId, OperationReport>,
     resources: BTreeSet<OperationId>,
-    terminal: Option<TerminationReport>,
+    has_retired_children: bool,
 }
 
 impl Node {
@@ -44,7 +47,25 @@ impl Node {
             causes: Vec::new(),
             operations: BTreeMap::new(),
             resources: BTreeSet::new(),
-            terminal: None,
+            has_retired_children: false,
+        }
+    }
+}
+
+struct ReportNode {
+    id: ScopeId,
+    children: Vec<ScopeId>,
+    has_retired: bool,
+    operations: Vec<OperationReport>,
+}
+
+impl ReportNode {
+    fn retired(id: ScopeId, has_retired: bool, operations: Vec<OperationReport>) -> Self {
+        Self {
+            id,
+            has_retired,
+            operations,
+            children: Vec::new(),
         }
     }
 }
@@ -52,6 +73,7 @@ impl Node {
 #[derive(Debug)]
 struct Registry {
     nodes: BTreeMap<ScopeId, Node>,
+    retired: Batch,
     next_scope: u64,
     next_operation: u64,
     cancellation_observers: Vec<mpsc::UnboundedSender<Arc<[ScopeId]>>>,
@@ -61,6 +83,7 @@ struct Registry {
 struct Tree {
     stop_requested: AtomicBool,
     registry: Mutex<Registry>,
+    history: Mutex<History>,
     changed: watch::Sender<u64>,
 }
 
@@ -107,14 +130,19 @@ impl Drop for ScopeHandle {
         while let Some(owner) = parent {
             if let Some(registry) = registry.as_mut() {
                 let node = &registry[id];
-                if node.children.is_empty()
-                    && node
-                        .terminal
-                        .as_ref()
-                        .is_some_and(|r| r.operations().is_empty())
-                {
-                    registry.nodes.remove(&id);
-                    registry[owner.id()].children.remove(&id);
+                if node.children.is_empty() && node.state == ScopeState::Terminated {
+                    let node = registry.nodes.remove(&id).expect("retired scope");
+                    let parent_id = owner.id();
+                    registry[parent_id].children.remove(&id);
+                    if node.has_retired_children || !node.operations.is_empty() {
+                        registry[parent_id].has_retired_children = true;
+                        registry.retired.push(RetiredScope {
+                            id,
+                            parent: parent_id,
+                            has_children: node.has_retired_children,
+                            operations: node.operations.into_values().collect(),
+                        });
+                    }
                 }
             }
             let Some(mut handle) = Arc::into_inner(owner.0) else {
@@ -123,6 +151,42 @@ impl Drop for ScopeHandle {
             id = handle.id;
             parent = handle.parent.take();
         }
+        let needs_flush = registry.as_ref().is_some_and(|r| r.retired.full());
+        drop(registry);
+        if needs_flush {
+            // Drop cannot return an I/O error. The batch is restored in full
+            // on failure, and the next admission retries before accepting work.
+            let _ = self.tree.flush_retired();
+        }
+    }
+}
+
+impl Tree {
+    fn flush_retired(&self) -> Result<(), HostError> {
+        let mut history = self.lock_history()?;
+        let mut registry = self.lock()?;
+        if !registry.retired.full() {
+            return Ok(());
+        }
+        let batch = std::mem::take(&mut registry.retired);
+        drop(registry);
+        if let Err(error) = history.store(&batch) {
+            self.lock()?.retired.restore(batch);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn lock_history(&self) -> Result<MutexGuard<'_, History>, HostError> {
+        self.history
+            .lock()
+            .map_err(|_| invalid_state("execution history lock poisoned"))
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, Registry>, HostError> {
+        self.registry
+            .lock()
+            .map_err(|_| invalid_state("execution registry lock poisoned"))
     }
 }
 
@@ -152,10 +216,12 @@ impl ExecutionScope {
                 stop_requested: AtomicBool::new(false),
                 registry: Mutex::new(Registry {
                     nodes: BTreeMap::from([(ScopeId(0), root)]),
+                    retired: Batch::default(),
                     next_scope: 1,
                     next_operation: 0,
                     cancellation_observers: Vec::new(),
                 }),
+                history: Mutex::default(),
                 changed,
             }),
             id: ScopeId(0),
@@ -163,11 +229,20 @@ impl ExecutionScope {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Registry>, HostError> {
-        self.0
-            .tree
-            .registry
-            .lock()
-            .map_err(|_| invalid_state("execution registry lock poisoned"))
+        self.0.tree.lock()
+    }
+
+    // Move a whole batch across the registry boundary. Neither disk I/O nor
+    // serialization holds the admission lock. Other threads can still stop or
+    // settle existing work. On a failed transaction all evidence is retryable.
+    fn admission_lock(&self) -> Result<MutexGuard<'_, Registry>, HostError> {
+        let registry = self.lock()?;
+        if !registry.retired.full() {
+            return Ok(registry);
+        }
+        drop(registry);
+        self.0.tree.flush_retired()?;
+        self.lock()
     }
 
     fn notify(&self) {
@@ -213,7 +288,7 @@ impl ExecutionScope {
                 .nodes
                 .iter()
                 .filter_map(|(id, node)| {
-                    (!node.causes.is_empty() && node.terminal.is_none()).then_some(*id)
+                    (!node.causes.is_empty() && node.state != ScopeState::Terminated).then_some(*id)
                 })
                 .collect();
             if !active.is_empty() {
@@ -255,7 +330,7 @@ impl ExecutionScope {
     }
 
     fn create_child(&self, cleanup_body: bool) -> Result<Self, HostError> {
-        let mut registry = self.lock()?;
+        let mut registry = self.admission_lock()?;
         registry.check_admission(self.0.id, false)?;
         let id = ScopeId(registry.next_scope);
         registry.next_scope = registry
@@ -287,7 +362,7 @@ impl ExecutionScope {
         request: Option<HostRequestId>,
         trace: TraceContext,
     ) -> Result<OperationRegistration, HostError> {
-        let mut registry = self.lock()?;
+        let mut registry = self.admission_lock()?;
         if let Some(parent) = parent {
             let owner = registry[self.0.id]
                 .operations
@@ -493,7 +568,85 @@ impl ExecutionScope {
     }
 
     pub fn termination(&self) -> Result<Option<TerminationReport>, HostError> {
-        Ok(self.lock()?[self.0.id].terminal.clone())
+        let root = self.id();
+        let registry = self.lock()?;
+        let node = &registry[root];
+        if node.state != ScopeState::Terminated {
+            return Ok(None);
+        }
+        let mut report = TerminationReport {
+            scope: root,
+            causes: node.causes.clone(),
+            outcome: match node.causes.first() {
+                Some(cause) if cause.reason() == &CancellationReason::ChildFailed => {
+                    ScopeOutcome::Failed
+                }
+                Some(cause) => ScopeOutcome::Cancelled(cause.clone()),
+                None => ScopeOutcome::Completed,
+            },
+            operations: Vec::new(),
+        };
+        if node.children.is_empty() && !node.has_retired_children {
+            report.operations.extend(node.operations.values().cloned());
+            return Ok(Some(report));
+        }
+        drop(registry);
+        // Snapshot live nodes and the unflushed batch together while holding
+        // the history lock. A concurrently retired scope appears exactly once.
+        let history = self.0.tree.lock_history()?;
+        let registry = self.lock()?;
+        let mut live = BTreeMap::new();
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let node = &registry[id];
+            stack.extend(node.children.iter().copied());
+            live.insert(
+                id,
+                ReportNode {
+                    id,
+                    has_retired: node.has_retired_children,
+                    children: node.children.iter().copied().collect(),
+                    operations: node.operations.values().cloned().collect(),
+                },
+            );
+        }
+        let mut buffered = BTreeMap::<ScopeId, Vec<_>>::new();
+        for scope in &registry.retired.scopes {
+            buffered
+                .entry(scope.parent)
+                .or_default()
+                .push(scope.clone());
+        }
+        drop(registry);
+
+        let mut stack = vec![live.remove(&root).expect("snapshot contains root")];
+        while let Some(node) = stack.pop() {
+            report.operations.extend(node.operations);
+            let mut children: Vec<_> = node
+                .children
+                .into_iter()
+                .map(|id| live.remove(&id).expect("snapshot contains child"))
+                .collect();
+            if node.has_retired {
+                for scope in history.children(node.id)? {
+                    children.push(ReportNode::retired(
+                        scope.id,
+                        scope.has_children,
+                        scope.operations,
+                    ));
+                }
+                for scope in buffered.remove(&node.id).unwrap_or_default() {
+                    children.push(ReportNode::retired(
+                        scope.id,
+                        scope.has_children,
+                        scope.operations.clone(),
+                    ));
+                }
+                children.sort_unstable_by_key(|child| child.id);
+            }
+            stack.extend(children.into_iter().rev());
+        }
+        Ok(Some(report))
     }
 
     pub(crate) fn mark_resource(&self, operation: OperationId) -> Result<(), HostError> {
@@ -509,7 +662,7 @@ impl ExecutionScope {
             || node
                 .children
                 .iter()
-                .any(|child| registry[*child].terminal.is_none())
+                .any(|child| registry[*child].state != ScopeState::Terminated)
         {
             return Ok(false);
         }
@@ -615,37 +768,16 @@ impl Registry {
         while let Some(id) = next {
             let node = &self[id];
             if !node.body_done
-                || node.terminal.is_some()
+                || node.state == ScopeState::Terminated
                 || node.operations.values().any(|op| op.outcome.is_none())
                 || node
                     .children
                     .iter()
-                    .any(|child| self[*child].terminal.is_none())
+                    .any(|child| self[*child].state != ScopeState::Terminated)
             {
                 break;
             }
-            let outcome = match node.causes.first() {
-                Some(cause) if cause.reason() == &CancellationReason::ChildFailed => {
-                    ScopeOutcome::Failed
-                }
-                Some(cause) => ScopeOutcome::Cancelled(cause.clone()),
-                None => ScopeOutcome::Completed,
-            };
-            let mut report = TerminationReport {
-                scope: id,
-                outcome,
-                causes: node.causes.clone(),
-                operations: node.operations.values().cloned().collect(),
-            };
-            for child in &node.children {
-                if let Some(child_report) = &self[*child].terminal {
-                    report
-                        .operations
-                        .extend(child_report.operations.iter().cloned());
-                }
-            }
             let node = &mut self[id];
-            node.terminal = Some(report);
             node.state = ScopeState::Terminated;
             next = node.parent;
         }

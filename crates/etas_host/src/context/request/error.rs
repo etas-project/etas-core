@@ -1,4 +1,4 @@
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HostError {
     pub code: HostErrorCode,
     pub message: String,
@@ -35,7 +35,7 @@ impl fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HostErrorCode {
     ProviderRejected,
     ProviderUnavailable,
@@ -79,7 +79,7 @@ impl HostErrorCode {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HostErrorDetail {
     pub key: String,
     pub value: String,

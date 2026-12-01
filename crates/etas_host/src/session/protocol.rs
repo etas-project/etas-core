@@ -1,6 +1,6 @@
 use crate::{AuthorityContext, ExecutionBudget, HostError, HostRequestId, HostValue, TraceContext};
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct SessionRef {
     pub id: String,
 }

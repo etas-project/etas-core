@@ -11,7 +11,7 @@ impl OperationId {
 }
 
 /// External evidence is independent of local resource termination and stop cause.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ExternalOutcome {
     NotDispatched,
     Confirmed,
@@ -35,7 +35,7 @@ impl ExternalOutcome {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ResourceCleanup {
     RevokeSessionLease(crate::session::SessionRef),
 }

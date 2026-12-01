@@ -57,3 +57,78 @@ fn settled_empty_children_leave_the_registry_after_the_last_handle_drops() {
     }
     assert_eq!(root.lock().unwrap().nodes.len(), 1);
 }
+
+#[test]
+fn retired_children_keep_ordered_evidence_through_parent_cancellation() {
+    let root = ExecutionScope::new_owned();
+    let retained = root.child().unwrap();
+    let nested = retained.child().unwrap();
+    let request = Some(HostRequestId(42));
+    let op = nested
+        .register(None, request, TraceContext::root(crate::TraceId(1)))
+        .unwrap();
+    op.begin_dispatch().unwrap();
+    let nested_id = op.context().operation();
+    nested.record_progress(nested_id, 7).unwrap();
+    let error = HostError::new(HostErrorCode::IoFailure, "cleanup").with_detail("path", "fixture");
+    op.complete_with_cleanup(
+        ExternalOutcome::Unknown,
+        vec![error.clone()],
+        Some(crate::execution::ResourceCleanup::RevokeSessionLease(
+            crate::session::SessionRef {
+                id: "example".into(),
+            },
+        )),
+    )
+    .unwrap();
+    nested.finish_body(true).unwrap();
+    drop(nested);
+    for _ in 0..512 {
+        let child = root.child().unwrap();
+        let op = child
+            .register(None, None, TraceContext::root(crate::TraceId(2)))
+            .unwrap();
+        op.begin_dispatch().unwrap();
+        op.complete(ExternalOutcome::Confirmed, vec![]).unwrap();
+        child.finish_body(true).unwrap();
+    }
+    {
+        let registry = root.lock().unwrap();
+        assert_eq!(registry.nodes.len(), 2);
+        assert!(!registry.retired.full());
+    }
+    root.cancel_source()
+        .stop(CancellationReason::Requested)
+        .unwrap();
+    root.finish_body(true).unwrap();
+    assert!(root.termination().unwrap().is_none());
+    retained.finish_body(true).unwrap();
+    let early = root.termination().unwrap().unwrap();
+    assert_eq!(early.operations().len(), 513);
+    assert_eq!(
+        retained.termination().unwrap().unwrap().operations().len(),
+        1
+    );
+    drop(retained);
+    let report = root.termination().unwrap().unwrap();
+    assert!(matches!(report.outcome(), ScopeOutcome::Cancelled(_)));
+    let ops = report.operations();
+    assert_eq!(ops.len(), 513);
+    assert_eq!(ops[0].id(), nested_id);
+    assert_eq!(ops[0].request(), request);
+    assert_eq!(ops[0].completed_units(), Some(7));
+    assert_eq!(
+        ops[0].outcome(),
+        Some(&ExternalOutcome::Partial { completed_units: 7 })
+    );
+    assert_eq!(ops[0].cleanup_errors(), &[error]);
+    assert!(
+        matches!(ops[0].cleanup(), Some(crate::execution::ResourceCleanup::RevokeSessionLease(s)) if s.id == "example")
+    );
+    for (index, op) in ops[1..].iter().enumerate() {
+        assert_eq!(op.id().as_u64(), index as u64 + 1);
+        assert_eq!(op.scope().as_u64(), index as u64 + 3);
+        assert_eq!(op.outcome(), Some(&ExternalOutcome::Confirmed));
+        assert!(op.dispatched());
+    }
+}
