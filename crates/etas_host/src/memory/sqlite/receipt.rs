@@ -199,21 +199,31 @@ impl MemoryDatabase<'_> {
                     .key
                     .validate_window(self.limits.max_receipt_retention_seconds)?;
                 use rusqlite::OptionalExtension;
-                let stored: Option<String> = tx
+                // Failure to read an earlier submission cannot establish a rollback.
+                let unknown = |error| WriteOutcome::Unknown {
+                    operation: operation.clone(),
+                    error,
+                };
+                let stored = tx
                     .query_row(
                         "SELECT fingerprint FROM memory_batches WHERE operation=?1",
                         [operation.key.as_str()],
-                        |row| row.get(0),
+                        |row| row.get::<_, String>(0),
                     )
-                    .optional()
-                    .map_err(sqlite_error)?;
+                    .optional();
+                let stored = match stored {
+                    Ok(stored) => stored,
+                    Err(error) => return Ok(unknown(sqlite_error(error))),
+                };
                 if let Some(fingerprint) = stored {
                     if fingerprint != operation.request_fingerprint {
                         return Err(crate::memory::write::mismatch());
                     }
-                    return lookup(tx, store, operation, self.limits)?
-                        .map(Into::into)
-                        .ok_or_else(invalid_receipt);
+                    return Ok(match lookup(tx, store, operation, self.limits) {
+                        Ok(Some(receipt)) => receipt.into(),
+                        Ok(None) => unknown(invalid_receipt()),
+                        Err(error) => unknown(error),
+                    });
                 }
                 if lookup(tx, store, operation, self.limits)?.is_some() {
                     return Err(crate::memory::write::mismatch());
