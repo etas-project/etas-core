@@ -109,6 +109,25 @@ impl LocalCommandClient {
         request: CommandRequest,
         operation: Option<&crate::execution::OperationContext>,
     ) -> Result<CommandResponse, HostError> {
+        let id = request.id;
+        let supervised = self
+            .spawn_local(request, operation)
+            .map_err(|e| e.with_detail("process_started", "false"))?;
+        let output = supervised
+            .wait(operation.map(|context| context.signal().clone()))
+            .await
+            .map_err(|e| e.with_detail("process_started", "true"))?;
+        Ok(CommandResponse {
+            id,
+            result: Ok(output),
+        })
+    }
+
+    fn spawn_local(
+        &self,
+        request: CommandRequest,
+        operation: Option<&crate::execution::OperationContext>,
+    ) -> Result<SupervisedCommand, HostError> {
         if let Some(operation) = operation {
             operation.signal().check()?;
         }
@@ -158,7 +177,7 @@ impl LocalCommandClient {
         if let Some(operation) = operation {
             operation.signal().check()?;
         }
-        let supervised = SupervisedCommand::spawn(
+        SupervisedCommand::spawn(
             command,
             request.stdin,
             deadline,
@@ -166,15 +185,7 @@ impl LocalCommandClient {
             program.clone(),
             isolation,
             operation.cloned(),
-        )?;
-        let output = supervised
-            .wait(operation.map(|context| context.signal().clone()))
-            .await?;
-
-        Ok(CommandResponse {
-            id: request.id,
-            result: Ok(output),
-        })
+        )
     }
 
     pub async fn execute_scoped(
