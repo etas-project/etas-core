@@ -104,6 +104,26 @@ impl LocalCommandClient {
         }
     }
 
+    /// Resolve the same program allowlist and workspace mapping used at foreground dispatch.
+    pub fn review_directory(
+        &self,
+        request: &CommandRequest,
+    ) -> Result<std::path::PathBuf, HostError> {
+        let program = request
+            .argv
+            .first()
+            .ok_or_else(|| HostError::new(HostErrorCode::InvalidRequest, "empty command argv"))?;
+        SandboxBroker::new(request.authority.sandbox.clone()).check_command(program)?;
+        match &request.cwd {
+            Some(path) => {
+                let bound = self.regions.bind_directory(path)?;
+                Ok(bound.root.display_path().join(bound.relative))
+            }
+            None => std::env::current_dir()
+                .map_err(|e| HostError::new(HostErrorCode::IoFailure, e.to_string())),
+        }
+    }
+
     async fn execute_local(
         &self,
         request: CommandRequest,

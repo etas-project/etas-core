@@ -13,7 +13,9 @@ pub use operation::{
     ExternalOutcome, OperationContext, OperationId, OperationRegistration, OperationReport,
     OperationResponse, ResourceCleanup,
 };
-pub use scope::{ExecutionScope, ScopeId, ScopeState};
+pub use scope::{
+    CommandApproval, ExecutionScope, ReviewedCommand, ReviewedPolicy, ScopeId, ScopeState,
+};
 pub use shutdown::{PendingWork, ScopeOutcome, StopWait, TerminationReport};
 
 #[cfg(test)]

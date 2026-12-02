@@ -1,3 +1,4 @@
+pub(super) mod command_review;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -94,6 +95,7 @@ pub struct ExecutionScope(Arc<ScopeHandle>);
 
 #[derive(Debug)]
 struct ScopeHandle {
+    command_review: std::sync::OnceLock<Box<Mutex<Vec<command_review::CommandBatch>>>>,
     parent: Option<ExecutionScope>,
     tree: Arc<Tree>,
     id: ScopeId,
@@ -211,6 +213,7 @@ impl ExecutionScope {
         let mut root = Node::new(None, CancellationToken::new());
         root.body_claimed = body_claimed;
         Self(Arc::new(ScopeHandle {
+            command_review: Default::default(),
             parent: None,
             tree: Arc::new(Tree {
                 stop_requested: AtomicBool::new(false),
@@ -350,6 +353,7 @@ impl ExecutionScope {
         drop(registry);
         self.notify();
         Ok(Self(Arc::new(ScopeHandle {
+            command_review: Default::default(),
             tree: self.0.tree.clone(),
             parent: Some(self.clone()),
             id,

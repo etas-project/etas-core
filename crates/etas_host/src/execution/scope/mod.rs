@@ -1,6 +1,7 @@
 mod history;
 mod identity;
 mod registry;
+pub use registry::command_review::{CommandApproval, ReviewedCommand, ReviewedPolicy};
 mod state;
 
 pub use identity::ScopeId;

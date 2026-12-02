@@ -2,3 +2,8 @@ module std.command;
 
 public import std.host.command.{Command, CommandResult, ExitStatus, PtyError, PtyEvent, PtyHandle, PtySize, run, start_pty};
 public import std.host.sandbox.{SandboxProfile, DefaultCommandSandbox};
+
+// Review one immutable list of foreground commands for the current task scope.
+public flow review(commands: Array<Command>) -> bool ![Approval] {
+    return perform std.effects.Approval.review_commands(commands);
+}

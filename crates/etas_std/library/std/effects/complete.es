@@ -3,6 +3,8 @@ module std.effects;
 // Human approval effect through the runtime approval boundary.
 @std.role("std.effects.Approval")
 public effect Approval extends Human {
+    @default_handler
+    action review_commands(commands: Array<std.host.command.Command>) -> bool ![];
     action<T> request(request: std.runtime.approval.ApprovalRequest<T>) -> std.runtime.approval.ApprovalDecision;
 }
 
