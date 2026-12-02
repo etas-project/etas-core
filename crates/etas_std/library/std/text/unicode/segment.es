@@ -31,6 +31,33 @@ impl GraphemeData {
         return Some(count);
     }
 
+    // Strings already carry the UTF-8 invariant. Each branch extracts one
+    // scalar and the byte stride to the following scalar.
+    flow scalar_piece(input: bytes, at: usize) -> (string, usize) ![Error<std.runtime.error.IndexError>] {
+        let lead = input[at].bits;
+        if lead < 128 {
+            return (string { scalars= [char { bits= lead }] }, 1);
+        }
+        if lead < 224 {
+            return (string { scalars= [char { bits= (lead % 32) * 64 + input[at + 1].bits % 64 }] }, 2);
+        }
+        if lead < 240 {
+            return (string { scalars= [char { bits= (lead % 16) * 4096 + (input[at + 1].bits % 64) * 64 + input[at + 2].bits % 64 }] }, 3);
+        }
+        return (string { scalars= [char { bits= (lead % 8) * 262144 + (input[at + 1].bits % 64) * 4096
+            + (input[at + 2].bits % 64) * 64 + input[at + 3].bits % 64 }] }, 4);
+    }
+
+    flow scalar_pieces(input: bytes, at: usize) -> Iter<string> ![] {
+        return Iter { next= () => {
+            if at == input.length { return None; }
+            return match GraphemeData.scalar_piece(input, at)? {
+                Ok((piece, width)) => Some((piece, GraphemeData.scalar_pieces(input, at + width))),
+                Err(_) => None,
+            };
+        } };
+    }
+
     flow properties(self, scalar: char) -> GraphemeProperties ![] {
         let code = scalar.to_u32();
         if code >= 32 && code < 127 {
@@ -185,7 +212,7 @@ public flow graphemes(value: string) -> Iter<string> ![] {
     let bytes = value.utf8;
     if bytes.length <= 65536 {
         match GraphemeData.independent_count(bytes) {
-            Some(_) => { return std.text.chars(value).map((scalar: char) => string { scalars= [scalar] }); },
+            Some(_) => { return GraphemeData.scalar_pieces(bytes, 0); },
             None => {},
         };
     }
