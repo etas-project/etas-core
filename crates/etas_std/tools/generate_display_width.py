@@ -72,9 +72,22 @@ for lo, hi, prop in ranges((source / "emoji-data.txt").read_text()):
         ep[lo:hi+1] = bytes([1]) * (hi-lo+1)
 entries = {}
 properties = bytearray(entries.setdefault(key, len(entries)) for key in zip(gcb,incb,ep))
+# Weight each UTF-8 byte for strings whose every scalar is GCB=Other and
+# InCB=None. Mark a whole lead-byte range complex when even one scalar
+# needs context. Continuations never start a scalar. The sentinel exceeds
+# the maximum byte count of a scan window (4096).
+weights = [1] * 256
+weights[128:192] = [0] * 64
+for code in range(len(gcb)):
+    if gcb[code] or incb[code]:
+        lead = chr(code).encode("utf-8")[0]
+        weights[lead] = 65536
+weight_table = "let INDEPENDENT_WEIGHTS: Array<usize> = [\n" + "".join(
+    "    " + ", ".join(map(str, weights[i:i+16])) + ",\n" for i in range(0,256,16)
+) + "];\n"
 license_text = "".join("// " + line + "\n" for line in (source/"LICENSE.txt").read_text().splitlines())
 rows = [f'    GraphemeProperties {{ kind= Gcb.{kinds[k]}, indic= Incb.{indic[i]}, pictographic= {str(bool(e)).lower()} }},'
         for k,i,e in entries]
 (library/"unicode/grapheme_data.es").write_text("module std.text.unicode;\n\n" + notice + license_text +
-    page_table("GRAPHEME", properties) + "let GRAPHEME_PROPERTIES: Array<GraphemeProperties> = [\n" +
+    weight_table + page_table("GRAPHEME", properties) + "let GRAPHEME_PROPERTIES: Array<GraphemeProperties> = [\n" +
     "\n".join(rows) + "\n];\n")

@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "etas_std"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "blake3",
  "etas_code",

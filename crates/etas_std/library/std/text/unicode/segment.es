@@ -8,6 +8,29 @@ type GraphemeData = {};
 let GRAPHEME_DATA = GraphemeData {};
 
 impl GraphemeData {
+    flow weighted_bytes(input: bytes, weights: Array<usize>, start: usize, end: usize) -> usize ![Error<std.runtime.error.IndexError>] {
+        var i = start;
+        var total: usize = 0;
+        while i < end {
+            total = total + weights[usize { bits= input[i].bits }];
+            i = i + 1;
+        }
+        return total;
+    }
+
+    flow independent_count(input: bytes) -> Option<usize> ![] {
+        var start: usize = 0;
+        var count: usize = 0;
+        while start < input.length {
+            let end = if input.length - start > 4096 { start + 4096 } else { input.length };
+            let subtotal = GraphemeData.weighted_bytes(input, INDEPENDENT_WEIGHTS, start, end)?.unwrap();
+            if subtotal >= 65536 { return None; }
+            count = count + subtotal;
+            start = end;
+        }
+        return Some(count);
+    }
+
     flow properties(self, scalar: char) -> GraphemeProperties ![] {
         let code = scalar.to_u32();
         if code >= 32 && code < 127 {
@@ -158,6 +181,14 @@ public flow grapheme_indices(value: string) -> Iter<(usize, string)> ![] {
 }
 
 public flow graphemes(value: string) -> Iter<string> ![] {
+    // Bound the lookahead for a consumer which only requests the first item.
+    let bytes = value.utf8;
+    if bytes.length <= 65536 {
+        match GraphemeData.independent_count(bytes) {
+            Some(_) => { return std.text.chars(value).map((scalar: char) => string { scalars= [scalar] }); },
+            None => {},
+        };
+    }
     let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
     let input = GraphemeInput { input= value.utf8 };
     return cursor.ranges().map((range: (usize, usize)) => {
@@ -167,6 +198,10 @@ public flow graphemes(value: string) -> Iter<string> ![] {
 }
 
 public flow grapheme_count(value: string) -> usize ![] {
+    match GraphemeData.independent_count(value.utf8) {
+        Some(count) => { return count; },
+        None => {},
+    };
     let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
     var count: usize = 0;
     for range in cursor.ranges() {
