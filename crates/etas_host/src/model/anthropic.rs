@@ -130,10 +130,16 @@ impl AnthropicProtocolAdapter {
             )
             .with_detail("status", response.status.to_string()));
         }
-        super::with_response_status(
-            decode_anthropic_messages_response(id, &response.body),
-            response.status,
-        )
+        let decode = || {
+            super::with_response_status(
+                decode_anthropic_messages_response(id, &response.body),
+                response.status,
+            )
+        };
+        match operation.and_then(|op| op.model_timing()) {
+            Some(timing) => timing.decode(decode),
+            None => decode(),
+        }
     }
 
     pub async fn complete_scoped(

@@ -10,6 +10,8 @@ use crate::{
     TransportTimeoutPolicy,
 };
 
+use crate::model::timing::HttpAttempt;
+
 use super::{TransportEndpointAuthority, TransportEndpointResolver};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +103,9 @@ impl HttpTransport {
             let attempt_context = registration
                 .as_ref()
                 .map(|registration| registration.context());
+            let timing = operation
+                .and_then(|op| op.model_timing())
+                .map(|recorder| recorder.begin_attempt());
             let result = self
                 .send_once_before(
                     HttpRequest {
@@ -111,8 +116,10 @@ impl HttpTransport {
                     },
                     deadline,
                     attempt_context,
+                    timing.as_ref(),
                 )
                 .await;
+            drop(timing);
             if let Some(registration) = registration {
                 registration.complete(
                     if result.is_ok() {
@@ -156,7 +163,7 @@ impl HttpTransport {
 
     pub async fn send_once(&self, request: HttpRequest) -> Result<HttpResponse, HostError> {
         let deadline = self.effective_deadline(None);
-        self.send_once_before(request, deadline, None).await
+        self.send_once_before(request, deadline, None, None).await
     }
 
     async fn send_once_before(
@@ -164,6 +171,7 @@ impl HttpTransport {
         request: HttpRequest,
         deadline: tokio::time::Instant,
         context: Option<&crate::execution::OperationContext>,
+        timing: Option<&HttpAttempt<'_>>,
     ) -> Result<HttpResponse, HostError> {
         let url = self.authority.join(&request.path)?;
         let method = Method::from_bytes(request.method.as_bytes()).map_err(|error| {
@@ -178,6 +186,7 @@ impl HttpTransport {
                 request.body.into_bytes(),
                 deadline,
                 context,
+                timing,
             )
             .await?;
         let body = String::from_utf8(response.body).map_err(|error| {
@@ -208,7 +217,7 @@ impl HttpTransport {
             HostError::new(HostErrorCode::InvalidRequest, "invalid HTTP method")
                 .with_detail("error", error.to_string())
         })?;
-        self.send_request_before(method, url, headers, body, deadline, None)
+        self.send_request_before(method, url, headers, body, deadline, None, None)
             .await
     }
 
@@ -220,6 +229,7 @@ impl HttpTransport {
         body: Vec<u8>,
         deadline: tokio::time::Instant,
         context: Option<&crate::execution::OperationContext>,
+        timing: Option<&HttpAttempt<'_>>,
     ) -> Result<HttpRawResponse, HostError> {
         if let Some(context) = context {
             context.signal().check()?;
@@ -238,20 +248,36 @@ impl HttpTransport {
             if let Some(context) = context {
                 context.signal().check()?;
             }
-            let response = builder
+            if let Some(timing) = timing {
+                timing.mark(|row| &mut row.send_started_us);
+            }
+            let mut response = builder
                 .send()
                 .await
                 .map_err(|error| request_error("HTTP request failed", error))?;
+            if let Some(timing) = timing {
+                timing.mark(|row| &mut row.headers_us);
+            }
             let status = response.status().as_u16();
             let headers = response_headers(response.headers())?;
-            let body = response
-                .bytes()
-                .await
-                .map_err(|error| request_error("failed to read HTTP response", error))?;
+            let read_error = |error| request_error("failed to read HTTP response", error);
+            let body = if let Some(timing) = timing {
+                let mut body = Vec::new();
+                while let Some(chunk) = response.chunk().await.map_err(read_error)? {
+                    if body.is_empty() && !chunk.is_empty() {
+                        timing.mark(|row| &mut row.first_body_us);
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+                timing.mark(|row| &mut row.body_complete_us);
+                body
+            } else {
+                response.bytes().await.map_err(read_error)?.to_vec()
+            };
             Ok(HttpRawResponse {
                 status,
                 headers,
-                body: body.to_vec(),
+                body,
             })
         };
         // Reqwest's request/body future owns local transport I/O. Dropping it

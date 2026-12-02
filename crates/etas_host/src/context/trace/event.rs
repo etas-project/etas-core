@@ -14,6 +14,7 @@ pub enum TraceEvent {
         started_at_unix_micros: u64,
     },
     HostRequestFinished {
+        model_timing: Option<Box<crate::model::timing::ModelRequestTiming>>,
         pty: Option<PtyTraceResult>,
         command_isolation: Option<crate::CommandIsolationReport>,
         id: HostRequestId,

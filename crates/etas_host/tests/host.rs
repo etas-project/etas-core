@@ -250,6 +250,7 @@ fn authority_trace_and_errors_are_rendering_neutral_values() {
     let error = HostError::new(HostErrorCode::AuthorityDenied, "approval denied")
         .with_detail("grant", "file-write");
     let event = TraceEvent::HostRequestFinished {
+        model_timing: None,
         pty: None,
         command_isolation: None,
         id: HostRequestId(5),

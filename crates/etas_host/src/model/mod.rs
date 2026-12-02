@@ -3,6 +3,7 @@ pub mod client;
 pub mod openai;
 mod payload_error;
 pub mod protocol;
+pub mod timing;
 pub(crate) mod tool_schema;
 mod usage;
 

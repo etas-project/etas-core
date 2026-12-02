@@ -12,9 +12,22 @@ pub struct OperationContext {
     trace: TraceContext,
     signal: CancelSignal,
     resource_scope: Option<ExecutionScope>,
+    model_timing: Option<crate::model::timing::ModelTimingRecorder>,
 }
 
 impl OperationContext {
+    pub fn with_model_timing(
+        mut self,
+        recorder: crate::model::timing::ModelTimingRecorder,
+    ) -> Self {
+        self.model_timing = Some(recorder);
+        self
+    }
+
+    pub fn model_timing(&self) -> Option<&crate::model::timing::ModelTimingRecorder> {
+        self.model_timing.as_ref()
+    }
+
     pub(crate) fn register_work(&self) -> Result<super::OperationRegistration, crate::HostError> {
         self.signal
             .register_child(self.operation, self.request, self.trace.clone())
@@ -64,6 +77,7 @@ impl OperationContext {
                 .register_child(self.operation, self.request, self.trace.clone())?;
         let mut context = registration.context().clone();
         context.resource_scope.clone_from(&self.resource_scope);
+        context.model_timing.clone_from(&self.model_timing);
         let task = tokio::spawn(async move {
             if let Err(error) = registration.begin_dispatch() {
                 registration.complete(super::ExternalOutcome::NotDispatched, vec![])?;
@@ -113,6 +127,7 @@ impl OperationContext {
             trace,
             signal,
             resource_scope: None,
+            model_timing: None,
         }
     }
     pub fn scope(&self) -> ScopeId {
