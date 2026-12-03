@@ -89,7 +89,7 @@ pub fn compiler_contract_identity() -> String {
             effects,
             primitives,
             code_types,
-            executions,
+            executions.as_slice(),
             super::SOURCE_STORAGE_VIEW,
             super::SOURCE_STORAGE_BUILD,
         ))

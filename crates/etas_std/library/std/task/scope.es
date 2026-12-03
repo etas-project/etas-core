@@ -1,5 +1,7 @@
 module std.task;
 
+import std.task.channel.{Channel, ChannelOps};
+
 // Enter owns a fresh execution scope and drains its children on every exit.
 // The caller supplies the source callback, including its Handler installation.
 type Scope = {};
@@ -17,8 +19,9 @@ impl Scope {
     flow inherit<T, effect E>(body: (Scheduler) -> T ![E]) -> T ![E] {
         return Scope.enter(std.task.scheduler.DefaultScheduler, (scheduler: Scheduler) => {
             let adapter = std.task.scheduler.handlers(scheduler);
+            let channels: ![ChannelOps => []] = Channel.handlers(scheduler);
             return handle {
-                body(scheduler)
+                handle { body(scheduler) } with channels
             } with adapter;
         }, true);
     }

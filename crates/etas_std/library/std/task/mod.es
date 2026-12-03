@@ -1,5 +1,7 @@
 module std.task;
 
+import std.task.channel.{Channel, ChannelOps};
+
 import std.task.scheduler.{SchedulerHandle, DefaultScheduler};
 
 
@@ -36,8 +38,9 @@ public type Continuation<T> = {
 public flow run<T, effect E>(body: (SchedulerHandle) -> T ![E], implementation: ? ~ std.task.scheduler.Scheduler = DefaultScheduler) -> T ![E] {
     return Scope.enter(implementation, (scheduler: Scheduler) => {
         let adapter = std.task.scheduler.handlers(scheduler);
+        let channels: ![ChannelOps => []] = Channel.handlers(scheduler);
         return handle {
-            body(scheduler)
+            handle { body(scheduler) } with channels
         } with adapter;
     }, false);
 }

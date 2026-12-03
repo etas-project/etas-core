@@ -44,10 +44,14 @@ pub enum StdExecutionRole {
     ArrayTruncate,
     CachedMapIndex,
     RememberMapIndex,
+    ChannelCreate,
+    ChannelLoad,
+    ChannelCommit,
+    ChannelWait,
 }
 
 impl StdExecutionRole {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 36] = [
         Self::Abort,
         Self::Checkpoint,
         Self::CaptureData,
@@ -80,6 +84,10 @@ impl StdExecutionRole {
         Self::ArrayTruncate,
         Self::CachedMapIndex,
         Self::RememberMapIndex,
+        Self::ChannelCreate,
+        Self::ChannelLoad,
+        Self::ChannelCommit,
+        Self::ChannelWait,
     ];
 
     pub fn role(self) -> &'static str {
@@ -97,6 +105,10 @@ impl StdExecutionRole {
             Self::RememberMapIndex => "std.collections.ArrayStorage.remember_map_index",
             Self::StorageContext => "std.memory.StorageContext.current",
             Self::StorageNonce => "std.memory.StorageContext.nonce",
+            Self::ChannelCreate => "std.task.channel.Cell.create",
+            Self::ChannelLoad => "std.task.channel.Cell.load",
+            Self::ChannelCommit => "std.task.channel.Cell.commit",
+            Self::ChannelWait => "std.task.channel.Cell.wait",
             Self::StreamClock => "std.stream.StreamClock.now",
             Self::Requeue => "std.task.Scheduler.requeue",
             Self::Park => "std.task.Scheduler.park",
@@ -134,6 +146,10 @@ impl StdExecutionRole {
             Self::RememberMapIndex => "std.collections.ArrayStorage.remember_map_index",
             Self::StorageContext => "std.memory.StorageContext.current",
             Self::StorageNonce => "std.memory.StorageContext.nonce",
+            Self::ChannelCreate => "std.task.channel.Cell.create",
+            Self::ChannelLoad => "std.task.channel.Cell.load",
+            Self::ChannelCommit => "std.task.channel.Cell.commit",
+            Self::ChannelWait => "std.task.channel.Cell.wait",
             Self::StreamClock => "std.stream.StreamClock.now",
             Self::Requeue => "std.task.Scheduler.requeue",
             Self::Park => "std.task.Scheduler.park",
@@ -172,6 +188,10 @@ impl StdExecutionRole {
             | Self::RememberMapIndex
             | Self::StorageContext
             | Self::StorageNonce
+            | Self::ChannelCreate
+            | Self::ChannelLoad
+            | Self::ChannelCommit
+            | Self::ChannelWait
             | Self::StreamClock
             | Self::Requeue
             | Self::Park
@@ -218,6 +238,9 @@ impl StdExecutionRole {
                 &["std.memory.MutationFingerprint"]
             }
             Self::StorageContext | Self::StorageNonce => &["std.memory.StorageContext"],
+            Self::ChannelCreate | Self::ChannelLoad | Self::ChannelCommit | Self::ChannelWait => {
+                &["std.task.channel.Cell"]
+            }
             Self::StreamClock => &["std.stream.StreamClock"],
             Self::ReadScopeEnter => &["std.stream.ReadScope"],
             Self::Requeue | Self::Park | Self::TaskNextCompletion | Self::TaskCancel => {
@@ -244,7 +267,11 @@ impl StdExecutionRole {
     pub fn is_public(self) -> bool {
         !matches!(
             self,
-            Self::StreamClock
+            Self::ChannelCreate
+                | Self::ChannelLoad
+                | Self::ChannelCommit
+                | Self::ChannelWait
+                | Self::StreamClock
                 | Self::CaptureStorage
                 | Self::RestoreStorage
                 | Self::StorageSchema
