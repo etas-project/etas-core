@@ -107,8 +107,11 @@ impl History {
             db.execute_batch(
                 "PRAGMA cache_size = -256;
                  CREATE TABLE scopes (
-                    parent INTEGER, id INTEGER, has_children INTEGER, operations BLOB,
+                    parent INTEGER, id INTEGER, has_children INTEGER,
                     PRIMARY KEY (parent, id)
+                 ) WITHOUT ROWID;
+                 CREATE TABLE operations (
+                    scope INTEGER, id INTEGER, payload BLOB, PRIMARY KEY(scope, id)
                  ) WITHOUT ROWID;",
             )
             .map_err(io)?;
@@ -118,45 +121,68 @@ impl History {
         let tx = db.transaction().map_err(io)?;
         {
             let mut insert = tx
-                .prepare_cached("INSERT INTO scopes VALUES (?1, ?2, ?3, ?4)")
+                .prepare_cached("INSERT INTO scopes VALUES (?1, ?2, ?3)")
+                .map_err(io)?;
+            let mut operation = tx
+                .prepare_cached("INSERT INTO operations VALUES (?1, ?2, ?3)")
                 .map_err(io)?;
             for scope in &batch.scopes {
-                let ops: Vec<_> = scope.operations.iter().map(StoredOperation::from).collect();
-                let payload = serde_json::to_vec(&ops).map_err(io)?;
                 insert
                     .execute(params![
                         scope.parent.0 as i64,
                         scope.id.0 as i64,
-                        scope.has_children,
-                        payload
+                        scope.has_children
                     ])
                     .map_err(io)?;
+                for op in &scope.operations {
+                    let payload = serde_json::to_vec(&StoredOperation::from(op)).map_err(io)?;
+                    operation
+                        .execute(params![scope.id.0 as i64, op.id().as_u64() as i64, payload])
+                        .map_err(io)?;
+                }
             }
         }
         tx.commit().map_err(io)
     }
 
-    pub fn children(&self, parent: ScopeId) -> Result<Vec<RetiredScope>, HostError> {
-        let Some(db) = &self.0 else {
-            return Ok(Vec::new());
-        };
-        let mut query = db
-            .prepare_cached("SELECT id, has_children, operations FROM scopes WHERE parent = ?1")
+    pub fn children(
+        &self,
+        parent: ScopeId,
+        after: i64,
+        limit: usize,
+    ) -> Result<Vec<(ScopeId, bool)>, HostError> {
+        let Some(db) = &self.0 else { return Ok(vec![]) };
+        let mut query = db.prepare_cached("SELECT id, has_children FROM scopes WHERE parent=?1 AND id>?2 ORDER BY id LIMIT ?3").map_err(io)?;
+        let rows = query
+            .query_map(params![parent.0 as i64, after, limit as i64], |row| {
+                Ok((ScopeId(row.get::<_, i64>(0)? as u64), row.get(1)?))
+            })
             .map_err(io)?;
-        let mut rows = query.query([parent.0 as i64]).map_err(io)?;
-        let mut children = Vec::new();
+        rows.collect::<Result<_, _>>().map_err(io)
+    }
+
+    pub fn operations(
+        &self,
+        scope: ScopeId,
+        after: i64,
+        limit: usize,
+    ) -> Result<Vec<OperationReport>, HostError> {
+        let Some(db) = &self.0 else { return Ok(vec![]) };
+        let mut query = db
+            .prepare_cached(
+                "SELECT payload FROM operations WHERE scope=?1 AND id>?2 ORDER BY id LIMIT ?3",
+            )
+            .map_err(io)?;
+        let mut rows = query
+            .query(params![scope.0 as i64, after, limit as i64])
+            .map_err(io)?;
+        let mut result = Vec::new();
         while let Some(row) = rows.next().map_err(io)? {
-            let id = ScopeId(row.get::<_, i64>(0).map_err(io)? as u64);
-            let ops: Vec<StoredOperation> =
-                serde_json::from_slice(row.get_ref(2).map_err(io)?.as_blob().map_err(io)?)
+            let op: StoredOperation =
+                serde_json::from_slice(row.get_ref(0).map_err(io)?.as_blob().map_err(io)?)
                     .map_err(io)?;
-            children.push(RetiredScope {
-                id,
-                parent,
-                has_children: row.get(1).map_err(io)?,
-                operations: ops.into_iter().map(|op| op.into_report(id)).collect(),
-            });
+            result.push(op.into_report(scope));
         }
-        Ok(children)
+        Ok(result)
     }
 }

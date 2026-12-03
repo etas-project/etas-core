@@ -11,9 +11,13 @@ pub enum StopWait {
 impl ExecutionScope {
     /// Dropping this waiter neither stops the run nor removes owned work.
     pub async fn join(&self) -> Result<TerminationReport, HostError> {
+        self.join_settled().await?.materialize()
+    }
+
+    pub async fn join_settled(&self) -> Result<super::super::SettledScope, HostError> {
         let mut changed = self.subscribe();
         loop {
-            if let Some(report) = self.termination()? {
+            if let Some(report) = self.settled()? {
                 return Ok(report);
             }
             changed.changed().await.map_err(|_| {

@@ -103,14 +103,17 @@ fn retired_children_keep_ordered_evidence_through_parent_cancellation() {
     root.finish_body(true).unwrap();
     assert!(root.termination().unwrap().is_none());
     retained.finish_body(true).unwrap();
-    let early = root.termination().unwrap().unwrap();
+    let settled = root.settled().unwrap().unwrap();
+    assert_eq!(settled.uncertain_operations(), 1);
+    assert!(settled.has_cleanup_errors());
+    let early = settled.materialize().unwrap();
     assert_eq!(early.operations().len(), 513);
     assert_eq!(
         retained.termination().unwrap().unwrap().operations().len(),
         1
     );
     drop(retained);
-    let report = root.termination().unwrap().unwrap();
+    let report = settled.materialize().unwrap();
     assert!(matches!(report.outcome(), ScopeOutcome::Cancelled(_)));
     let ops = report.operations();
     assert_eq!(ops.len(), 513);

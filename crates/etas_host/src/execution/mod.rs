@@ -15,6 +15,7 @@ pub use operation::{
 };
 pub use scope::{
     CommandApproval, ExecutionScope, ReviewedCommand, ReviewedPolicy, ScopeId, ScopeState,
+    SettledScope,
 };
 pub use shutdown::{PendingWork, ScopeOutcome, StopWait, TerminationReport};
 

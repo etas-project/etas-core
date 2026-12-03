@@ -33,6 +33,8 @@ struct Node {
     operations: BTreeMap<OperationId, OperationReport>,
     resources: BTreeSet<OperationId>,
     has_retired_children: bool,
+    uncertain: usize,
+    cleanup_failed: bool,
 }
 
 impl Node {
@@ -49,27 +51,14 @@ impl Node {
             operations: BTreeMap::new(),
             resources: BTreeSet::new(),
             has_retired_children: false,
+            uncertain: 0,
+            cleanup_failed: false,
         }
     }
 }
 
-struct ReportNode {
-    id: ScopeId,
-    children: Vec<ScopeId>,
-    has_retired: bool,
-    operations: Vec<OperationReport>,
-}
-
-impl ReportNode {
-    fn retired(id: ScopeId, has_retired: bool, operations: Vec<OperationReport>) -> Self {
-        Self {
-            id,
-            has_retired,
-            operations,
-            children: Vec::new(),
-        }
-    }
-}
+mod report;
+pub use report::SettledScope;
 
 #[derive(Debug)]
 struct Registry {
@@ -572,85 +561,7 @@ impl ExecutionScope {
     }
 
     pub fn termination(&self) -> Result<Option<TerminationReport>, HostError> {
-        let root = self.id();
-        let registry = self.lock()?;
-        let node = &registry[root];
-        if node.state != ScopeState::Terminated {
-            return Ok(None);
-        }
-        let mut report = TerminationReport {
-            scope: root,
-            causes: node.causes.clone(),
-            outcome: match node.causes.first() {
-                Some(cause) if cause.reason() == &CancellationReason::ChildFailed => {
-                    ScopeOutcome::Failed
-                }
-                Some(cause) => ScopeOutcome::Cancelled(cause.clone()),
-                None => ScopeOutcome::Completed,
-            },
-            operations: Vec::new(),
-        };
-        if node.children.is_empty() && !node.has_retired_children {
-            report.operations.extend(node.operations.values().cloned());
-            return Ok(Some(report));
-        }
-        drop(registry);
-        // Snapshot live nodes and the unflushed batch together while holding
-        // the history lock. A concurrently retired scope appears exactly once.
-        let history = self.0.tree.lock_history()?;
-        let registry = self.lock()?;
-        let mut live = BTreeMap::new();
-        let mut stack = vec![root];
-        while let Some(id) = stack.pop() {
-            let node = &registry[id];
-            stack.extend(node.children.iter().copied());
-            live.insert(
-                id,
-                ReportNode {
-                    id,
-                    has_retired: node.has_retired_children,
-                    children: node.children.iter().copied().collect(),
-                    operations: node.operations.values().cloned().collect(),
-                },
-            );
-        }
-        let mut buffered = BTreeMap::<ScopeId, Vec<_>>::new();
-        for scope in &registry.retired.scopes {
-            buffered
-                .entry(scope.parent)
-                .or_default()
-                .push(scope.clone());
-        }
-        drop(registry);
-
-        let mut stack = vec![live.remove(&root).expect("snapshot contains root")];
-        while let Some(node) = stack.pop() {
-            report.operations.extend(node.operations);
-            let mut children: Vec<_> = node
-                .children
-                .into_iter()
-                .map(|id| live.remove(&id).expect("snapshot contains child"))
-                .collect();
-            if node.has_retired {
-                for scope in history.children(node.id)? {
-                    children.push(ReportNode::retired(
-                        scope.id,
-                        scope.has_children,
-                        scope.operations,
-                    ));
-                }
-                for scope in buffered.remove(&node.id).unwrap_or_default() {
-                    children.push(ReportNode::retired(
-                        scope.id,
-                        scope.has_children,
-                        scope.operations.clone(),
-                    ));
-                }
-                children.sort_unstable_by_key(|child| child.id);
-            }
-            stack.extend(children.into_iter().rev());
-        }
-        Ok(Some(report))
+        self.settled()?.map(|scope| scope.materialize()).transpose()
     }
 
     pub(crate) fn mark_resource(&self, operation: OperationId) -> Result<(), HostError> {
@@ -783,7 +694,17 @@ impl Registry {
             }
             let node = &mut self[id];
             node.state = ScopeState::Terminated;
+            for op in node.operations.values() {
+                node.uncertain +=
+                    usize::from(op.outcome().is_some_and(ExternalOutcome::is_uncertain));
+                node.cleanup_failed |= !op.cleanup_errors().is_empty();
+            }
             next = node.parent;
+            let (uncertain, failed) = (node.uncertain, node.cleanup_failed);
+            if let Some(parent) = next {
+                self[parent].uncertain += uncertain;
+                self[parent].cleanup_failed |= failed;
+            }
         }
     }
 }
