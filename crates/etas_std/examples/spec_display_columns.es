@@ -12,5 +12,15 @@ flow main(args: Array<string>) -> i32 {
     if display_width("Ω🇭🇰1️⃣", narrow) != Ok(4) { return 7; }
     if column_to_byte("́x", 0, ColumnBias.After) != Ok(2) { return 8; }
     if column_to_byte("́x", 0, ColumnBias.Before) != Ok(0) { return 9; }
+    // The ZWJ straddles the 4096-byte measurement block. The cluster starts
+    // in the previous block and takes two columns under the default policy.
+    var prefix = "a";
+    var n = 0;
+    while n < 12 { prefix = prefix + prefix; n = n + 1; }
+    let paragraph = std.text.byte_slice(prefix, [0, 4091))?.unwrap() + "👩‍💻x";
+    if std.text.unicode.grapheme_count(paragraph) != 4093 { return 10; }
+    if display_width(paragraph) != Ok(4094) { return 11; }
+    let joined = prefix + "́x";
+    if column_to_byte(joined, 4096, ColumnBias.After) != Ok(4098) { return 12; }
     return 0;
 }

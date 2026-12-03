@@ -20,6 +20,15 @@ impl WidthPolicy {
             if byte < 32 || byte == 127 { return Err(DisplayError.ControlCharacter); }
             return Ok(1);
         }
+        // Within one cluster a default emoji establishes emoji presentation;
+        // VS15 is the only scalar that can cancel it. Controls break before emoji.
+        if part.length > 4 && part.length <= 4096 {
+            let (presentation, _) = WidthPolicy.fold_bytes(part.utf8, WIDTH_HIGH, WIDTH_LOW, WIDTH_BASE,
+                WIDTH_PRESENTATION, 0, part.length, 0, 1)?.unwrap();
+            if presentation > 0 && presentation < 65536 {
+                return Ok(if self.emoji == ColumnWidth.Two { 2 } else { 1 });
+            }
+        }
         var width: usize = 0;
         var emoji = false;
         var eligible = false;
@@ -62,42 +71,153 @@ impl ColumnPoint {
             self.after = offset;
         } else if previous < self.target { self.after = offset; }
     }
-    flow ascii(target: usize, length: usize) -> ColumnPoint ![] {
-        let offset = if target > length { length } else { target };
-        return ColumnPoint { target= target, before= offset, after= offset, exact= target <= length };
+    flow ascii_run(var self, at: usize, column: usize, length: usize) -> unit ![] {
+        if self.target <= column { return; }
+        let distance = self.target - column;
+        let offset = at + if distance > length { length } else { distance };
+        self.before = offset;
+        self.after = offset;
+        self.exact = distance <= length;
     }
 }
 type ColumnScan = { width: usize, first: ColumnPoint, last: ColumnPoint };
 impl WidthPolicy {
-    flow scan(self, text: string, start: usize, end: usize) -> Result<ColumnScan, DisplayError> ![] {
+    flow weighted_bytes(input: bytes, weights: Array<usize>, start: usize, end: usize) -> usize ![Error<std.runtime.error.IndexError>] {
+        var i = start;
+        var total: usize = 0;
+        while i < end {
+            total = total + weights[usize { bits= input[i].bits }];
+            i = i + 1;
+        }
+        return total;
+    }
+
+    flow fold_bytes(input: bytes, high: bytes, low: bytes, bases: Array<usize>, weights: Array<usize>, start: usize, end: usize, initial: usize, factor: usize) -> (usize, usize) ![Error<std.runtime.error.IndexError>] {
+        var i = start;
+        var state = initial;
+        var total: usize = 0;
+        while i < end {
+            let edge = bases[state] + usize { bits= input[i].bits };
+            state = (usize { bits= high[edge].bits } - 48) * 32 + (usize { bits= low[edge].bits } - 48);
+            total = total * factor + weights[state];
+            i = i + 1;
+        }
+        return (total, state);
+    }
+
+    flow ascii_prefix(input: bytes, start: usize) -> usize ![] {
+        var at = start;
+        while at < input.length {
+            var end = if input.length - at > 4096 { at + 4096 } else { input.length };
+            if WidthPolicy.weighted_bytes(input, NON_PRINTABLE_ASCII, at, end)?.unwrap() == 0 {
+                at = end;
+            } else {
+                while end - at > 16 {
+                    let mid = at + (end - at) / 2;
+                    if WidthPolicy.weighted_bytes(input, NON_PRINTABLE_ASCII, at, mid)?.unwrap() == 0 {
+                        at = mid;
+                    } else { end = mid; }
+                }
+                while at < end {
+                    let byte = input[at]?.unwrap();
+                    if byte < 32 || byte > 126 { break; }
+                    at = at + 1;
+                }
+                return at;
+            }
+        }
+        return at;
+    }
+
+    flow region_end(input: bytes, start: usize) -> usize ![] {
+        var at = start;
+        while input.length - at > 64 {
+            at = at + 64;
+            let left = input[at - 1]?.unwrap();
+            let right = input[at]?.unwrap();
+            if left >= 32 && left < 127 && right >= 32 && right < 127 { return at; }
+        }
+        return input.length;
+    }
+
+    flow scan(self, text: string, start: usize, end: usize, offset: usize = 0, track_columns: bool = true) -> Result<ColumnScan, DisplayError> ![] {
         let input = text.utf8;
-        var ascii: usize = 0;
-        while ascii < input.length {
-            let byte = input.get(ascii).unwrap();
-            if byte < 32 || byte == 127 { return Err(DisplayError.ControlCharacter); }
-            if byte > 127 { break; }
-            ascii = ascii + 1;
-        }
-        if ascii == input.length {
-            return Ok(ColumnScan { width= ascii, first= ColumnPoint.ascii(start, ascii), last= ColumnPoint.ascii(end, ascii) });
-        }
         var first = ColumnPoint.new(start);
         var last = ColumnPoint.new(end);
+        var at = offset;
         var column: usize = 0;
-        for item in std.text.unicode.grapheme_indices(text) {
-            let (at, part) = item;
-            let cells = match self.cluster(part) { Ok(n) => n, Err(e) => { return Err(e); } };
-            if cells > usize.maximum() - column { return Err(DisplayError.LengthOverflow); }
-            let next = column + cells;
-            first.observe(at + part.length, next, column);
-            last.observe(at + part.length, next, column);
-            column = next;
+        while at < input.length {
+            let prefix = WidthPolicy.ascii_prefix(input, at);
+            // The last printable scalar may own the following Extend or ZWJ.
+            let stop = if prefix == input.length || prefix == at { prefix } else { prefix - 1 };
+            if stop > at {
+                if track_columns {
+                    first.ascii_run(at, column, stop - at);
+                    last.ascii_run(at, column, stop - at);
+                }
+                column = column + (stop - at);
+                at = stop;
+            }
+            if at == input.length { break; }
+            let finish = WidthPolicy.region_end(input, at);
+            let region = if at == 0 && finish == input.length { text } else {
+                TextSpan { input= input, start= at, end= finish }.materialize()
+            };
+            var position = at;
+            for part in std.text.unicode.graphemes(region) {
+                let cells = match self.cluster(part) { Ok(n) => n, Err(e) => { return Err(e); } };
+                if cells > usize.maximum() - column { return Err(DisplayError.LengthOverflow); }
+                let next = column + cells;
+                if track_columns {
+                    position = position + part.length;
+                    first.observe(position, next, column);
+                    last.observe(position, next, column);
+                }
+                column = next;
+            }
+            at = finish;
         }
         return Ok(ColumnScan { width= column, first= first, last= last });
     }
+
+    flow measured(self, text: string) -> Result<usize, DisplayError> ![] {
+        let input = text.utf8;
+        var at: usize = 0;
+        var width: usize = 0;
+        while at < input.length {
+            var end = if input.length - at > 4096 { at + 4096 } else { input.length };
+            while end < input.length && input[end]?.unwrap() / 64 == 2 { end = end - 1; }
+            var sum = WidthPolicy.weighted_bytes(input, COLUMN_WEIGHTS, at, end)?.unwrap();
+            if sum >= 65536 {
+                let weights = if self.ambiguous == ColumnWidth.One {
+                    if self.emoji == ColumnWidth.One { WIDTH_A1_E1 } else { WIDTH_A1_E2 }
+                } else {
+                    if self.emoji == ColumnWidth.One { WIDTH_A2_E1 } else { WIDTH_A2_E2 }
+                };
+                let (exact, _) = WidthPolicy.fold_bytes(input, WIDTH_HIGH, WIDTH_LOW, WIDTH_BASE, weights, at, end, 0, 1)?.unwrap();
+                sum = exact;
+                if sum >= 65536 {
+                    // An Extend at the start of this block can attach only to the
+                    // last scalar of the already certified independent prefix.
+                    var offset = at;
+                    if offset > 0 {
+                        offset = offset - 1;
+                        while input[offset]?.unwrap() / 64 == 2 { offset = offset - 1; }
+                        let (last, _) = WidthPolicy.fold_bytes(input, WIDTH_HIGH, WIDTH_LOW, WIDTH_BASE,
+                            weights, offset, at, 0, 1)?.unwrap();
+                        width = width - last;
+                    }
+                    return match self.scan(text, 0, 0, offset, false) { Ok(s) => Ok(width + s.width), Err(e) => Err(e) };
+                }
+            }
+            width = width + sum;
+            at = end;
+        }
+        return Ok(width);
+    }
 }
 public flow display_width(text: string, policy: WidthPolicy = DefaultWidthPolicy) -> Result<usize, DisplayError> ![] {
-    return match policy.scan(text, 0, 0) { Ok(scan) => Ok(scan.width), Err(e) => Err(e) };
+    return policy.measured(text);
 }
 public flow truncate_columns(text: string, max_columns: usize, policy: WidthPolicy = DefaultWidthPolicy) -> Result<string, DisplayError> ![] {
     let scan = match policy.scan(text, 0, max_columns) { Ok(s) => s, Err(e) => { return Err(e); } };

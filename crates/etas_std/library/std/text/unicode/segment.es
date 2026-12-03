@@ -1,34 +1,32 @@
 module std.text.unicode;
 
-enum Gcb { Other, CR, LF, Control, L, V, T, LV, LVT, Extend, ZWJ, SpacingMark, Prepend, RegionalIndicator, }
-enum Incb { None, Consonant, Extend, Linker, }
-type GraphemeProperties = { kind: Gcb, indic: Incb, pictographic: bool };
 type GraphemeData = {};
-
-let GRAPHEME_DATA = GraphemeData {};
-
 impl GraphemeData {
-    flow weighted_bytes(input: bytes, weights: Array<usize>, start: usize, end: usize) -> usize ![Error<std.runtime.error.IndexError>] {
+    flow fold_bytes(input: bytes, high: bytes, low: bytes, bases: Array<usize>, weights: Array<usize>, start: usize, end: usize, initial: usize, factor: usize) -> (usize, usize) ![Error<std.runtime.error.IndexError>] {
         var i = start;
+        var state = initial;
         var total: usize = 0;
         while i < end {
-            total = total + weights[usize { bits= input[i].bits }];
+            let edge = bases[state] + usize { bits= input[i].bits };
+            state = (usize { bits= high[edge].bits } - 48) * 32 + (usize { bits= low[edge].bits } - 48);
+            total = total * factor + weights[state];
             i = i + 1;
         }
-        return total;
+        return (total, state);
     }
 
-    flow independent_count(input: bytes) -> Option<usize> ![] {
-        var start: usize = 0;
-        var count: usize = 0;
-        while start < input.length {
-            let end = if input.length - start > 4096 { start + 4096 } else { input.length };
-            let subtotal = GraphemeData.weighted_bytes(input, INDEPENDENT_WEIGHTS, start, end)?.unwrap();
-            if subtotal >= 65536 { return None; }
-            count = count + subtotal;
-            start = end;
+    flow scalar_only(input: bytes) -> bool ![] {
+        var state: usize = 0;
+        var at: usize = 0;
+        while at < input.length {
+            let end = if input.length - at > 4096 { at + 4096 } else { input.length };
+            let (joined, next) = GraphemeData.fold_bytes(input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
+                BOUNDARY_JOIN, at, end, state, 1)?.unwrap();
+            if joined != 0 { return false; }
+            state = next;
+            at = end;
         }
-        return Some(count);
+        return true;
     }
 
     // Strings already carry the UTF-8 invariant. Each branch extracts one
@@ -57,132 +55,44 @@ impl GraphemeData {
             };
         } };
     }
-
-    flow properties(self, scalar: char) -> GraphemeProperties ![] {
-        let code = scalar.to_u32();
-        if code >= 32 && code < 127 {
-            return GraphemeProperties { kind= Gcb.Other, indic= Incb.None, pictographic= false };
-        }
-        let index = usize { bits= code.bits } / 256 * 2;
-        let page = (GRAPHEME_INDEX.get(index).unwrap().bits - 48) * 32 + (GRAPHEME_INDEX.get(index + 1).unwrap().bits - 48);
-        let value = GRAPHEME_PAGES.get(usize { bits= page }).unwrap().get(usize { bits= code.bits % 256 }).unwrap().bits - 48;
-        return GRAPHEME_PROPERTIES.get(usize { bits= value }).unwrap();
-    }
 }
 
-type GraphemeContext = {
-    private previous: Option<Gcb>,
-    private regional_count: usize,
-    private pictographic_extend: bool,
-    private zwj_after_pictographic: bool,
-    private conjunct: bool,
-    private linker_seen: bool,
-};
-
-impl GraphemeContext {
-    flow new() -> GraphemeContext ![] {
-        return GraphemeContext {
-            previous= None, regional_count= 0, pictographic_extend= false,
-            zwj_after_pictographic= false, conjunct= false, linker_seen= false,
-        };
+// Each marked byte completes the first scalar of a cluster. State carries
+// both unfinished UTF-8 and grapheme history across the 32-byte blocks.
+type BoundaryCursor = { input: bytes, offset: usize, state: usize, marks: usize };
+impl BoundaryCursor {
+    flow new(input: bytes) -> BoundaryCursor ![] {
+        return BoundaryCursor { input= input, offset= 0, state= 0, marks= 0 };
     }
 
-    flow breaks(self, properties: GraphemeProperties) -> bool ![] {
-        let previous = match self.previous { Some(kind) => kind, None => { return false; } };
-        let current = properties.kind;
-        if previous == Gcb.Other && current == Gcb.Other && !self.conjunct { return true; }
-        if previous == Gcb.CR && current == Gcb.LF { return false; }
-        if previous == Gcb.Control || previous == Gcb.CR || previous == Gcb.LF
-            || current == Gcb.Control || current == Gcb.CR || current == Gcb.LF {
-            return true;
-        }
-        if previous == Gcb.L && (current == Gcb.L || current == Gcb.V || current == Gcb.LV || current == Gcb.LVT) {
-            return false;
-        }
-        if (previous == Gcb.LV || previous == Gcb.V) && (current == Gcb.V || current == Gcb.T) {
-            return false;
-        }
-        if (previous == Gcb.LVT || previous == Gcb.T) && current == Gcb.T { return false; }
-        if current == Gcb.Extend || current == Gcb.ZWJ || current == Gcb.SpacingMark || previous == Gcb.Prepend {
-            return false;
-        }
-        if self.conjunct && self.linker_seen && properties.indic == Incb.Consonant { return false; }
-        if self.zwj_after_pictographic && properties.pictographic { return false; }
-        if previous == Gcb.RegionalIndicator && current == Gcb.RegionalIndicator && self.regional_count % 2 == 1 {
-            return false;
-        }
-        return true;
-    }
-
-    flow advance(var self, properties: GraphemeProperties) -> unit ![] {
-        let current = properties.kind;
-        self.regional_count = if current == Gcb.RegionalIndicator { self.regional_count + 1 } else { 0 };
-        self.zwj_after_pictographic = current == Gcb.ZWJ && self.pictographic_extend;
-        self.pictographic_extend = if properties.pictographic {
-            true
-        } else if current == Gcb.Extend {
-            self.pictographic_extend
-        } else {
-            false
-        };
-        if properties.indic == Incb.Consonant {
-            self.conjunct = true;
-            self.linker_seen = false;
-        } else if properties.indic == Incb.Extend && self.conjunct {
-        } else if properties.indic == Incb.Linker && self.conjunct {
-            self.linker_seen = true;
-        } else {
-            self.conjunct = false;
-            self.linker_seen = false;
-        }
-        self.previous = Some(current);
-    }
-}
-
-impl char {
-    flow grapheme_utf8_width(self) -> usize ![] {
-        if self.bits < 128 { return 1; }
-        if self.bits < 2048 { return 2; }
-        if self.bits < 65536 { return 3; }
-        return 4;
-    }
-}
-
-type ClusterCursor = {
-    private remaining: Iter<char>,
-    private offset: usize,
-    private start: usize,
-    private context: GraphemeContext,
-};
-
-impl ClusterCursor {
-    flow ranges(self) -> Iter<(usize, usize)> ![] {
-        return Iter { next= () => {
-            var remaining = self.remaining;
-            var offset = self.offset;
-            var context = self.context;
-            while true {
-                match (remaining.next)() {
-                    None => {
-                        if offset == self.start { return None; }
-                        return Some(((self.start, offset), Iter.empty()));
-                    },
-                    Some((scalar, tail)) => {
-                        let properties = GRAPHEME_DATA.properties(scalar);
-                        let boundary = context.breaks(properties);
-                        let at = offset;
-                        context.advance(properties);
-                        offset = offset + scalar.grapheme_utf8_width();
-                        if boundary {
-                            return Some(((self.start, at), ClusterCursor {
-                                remaining= tail, offset= offset, start= at, context= context,
-                            }.ranges()));
-                        }
-                        remaining = tail;
-                    },
-                };
+    flow next_boundary(var self, start: usize) -> usize ![] {
+        while true {
+            while self.marks == 0 {
+                if self.offset == self.input.length { return self.offset; }
+                let end = if self.input.length - self.offset > 32 { self.offset + 32 } else { self.input.length };
+                let (mask, state) = GraphemeData.fold_bytes(self.input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
+                    BOUNDARY_BREAK, self.offset, end, self.state, 2)?.unwrap();
+                self.offset = end;
+                self.state = state;
+                self.marks = mask;
             }
-            return std.core.abort("grapheme iterator limit exceeded");
+            let base: usize = if self.marks >= 16777216 { 24 } else if self.marks >= 65536 { 16 }
+                else if self.marks >= 256 { 8 } else { 0 };
+            let bit = base + HIGH_BIT[self.marks / BIT[base]?.unwrap()]?.unwrap();
+            self.marks = self.marks - BIT[bit]?.unwrap();
+            var lead = self.offset - 1 - bit;
+            while self.input[lead]?.unwrap() / 64 == 2 { lead = lead - 1; }
+            if lead > start { return lead; }
+        }
+        return self.input.length;
+    }
+
+    flow ranges(self, start: usize) -> Iter<(usize, usize)> ![] {
+        return Iter { next= () => {
+            if start == self.input.length { return None; }
+            var cursor = self;
+            let end = cursor.next_boundary(start);
+            return Some(((start, end), cursor.ranges(end)));
         } };
     }
 }
@@ -190,17 +100,23 @@ impl ClusterCursor {
 type GraphemeInput = { private input: bytes };
 impl GraphemeInput {
     flow slice(self, start: usize, end: usize) -> string ![] {
-        return match std.codec.text.utf8_decode(self.input[start, end)?.unwrap(), std.codec.text.Strict) {
-            Ok(text) => text,
-            Err(_) => std.core.abort("grapheme UTF-8 invariant"),
-        };
+        if start == end { return ""; }
+        let (first, stride) = GraphemeData.scalar_piece(self.input, start)?.unwrap();
+        var part = first;
+        var at = start + stride;
+        while at < end {
+            let (piece, size) = GraphemeData.scalar_piece(self.input, at)?.unwrap();
+            part = part + piece;
+            at = at + size;
+        }
+        return part;
     }
 }
 
 public flow grapheme_indices(value: string) -> Iter<(usize, string)> ![] {
-    let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
+    let cursor = BoundaryCursor.new(value.utf8);
     let input = GraphemeInput { input= value.utf8 };
-    return cursor.ranges().map((range: (usize, usize)) => {
+    return cursor.ranges(0).map((range: (usize, usize)) => {
         let (start, end) = range;
         let part = input.slice(start, end);
         return (start, part);
@@ -208,40 +124,38 @@ public flow grapheme_indices(value: string) -> Iter<(usize, string)> ![] {
 }
 
 public flow graphemes(value: string) -> Iter<string> ![] {
-    // Bound the lookahead for a consumer which only requests the first item.
     let bytes = value.utf8;
-    if bytes.length <= 65536 {
-        match GraphemeData.independent_count(bytes) {
-            Some(_) => { return GraphemeData.scalar_pieces(bytes, 0); },
-            None => {},
-        };
+    if bytes.length <= 65536 && GraphemeData.scalar_only(bytes) {
+        return GraphemeData.scalar_pieces(bytes, 0);
     }
-    let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
-    let input = GraphemeInput { input= value.utf8 };
-    return cursor.ranges().map((range: (usize, usize)) => {
+    let input = GraphemeInput { input= bytes };
+    return BoundaryCursor.new(bytes).ranges(0).map((range: (usize, usize)) => {
         let (start, end) = range;
         return input.slice(start, end);
     });
 }
 
 public flow grapheme_count(value: string) -> usize ![] {
-    match GraphemeData.independent_count(value.utf8) {
-        Some(count) => { return count; },
-        None => {},
-    };
-    let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
+    let input = value.utf8;
+    var at: usize = 0;
+    var state: usize = 0;
     var count: usize = 0;
-    for range in cursor.ranges() {
-        count = count + 1;
+    while at < input.length {
+        let end = if input.length - at > 4096 { at + 4096 } else { input.length };
+        let (added, next) = GraphemeData.fold_bytes(input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
+            BOUNDARY_BREAK, at, end, state, 1)?.unwrap();
+        count = count + added;
+        state = next;
+        at = end;
     }
     return count;
 }
 
 public flow reverse_graphemes(value: string) -> string ![] {
-    let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
+    let cursor = BoundaryCursor.new(value.utf8);
     let input = GraphemeInput { input= value.utf8 };
     var parts: List<string> = [];
-    for (start, end) in cursor.ranges() {
+    for (start, end) in cursor.ranges(0) {
         parts = input.slice(start, end) :: parts;
     }
     var output = std.text.TextBuilder.new();
@@ -269,11 +183,11 @@ public flow grapheme_slice<I ~ std.core.Index>(value: string, range: Range<I>) -
     }
     if start > end { perform Error.raise<std.text.TextError>(std.text.InvalidRange); }
     if end == 0 { return ""; }
-    let cursor = ClusterCursor { remaining= std.text.chars(value), offset= 0, start= 0, context= GraphemeContext.new() };
+    let cursor = BoundaryCursor.new(value.utf8);
     var ordinal: usize = 0;
     let input = GraphemeInput { input= value.utf8 };
     var selected: usize = 0;
-    for (begin, finish_offset) in cursor.ranges() {
+    for (begin, finish_offset) in cursor.ranges(0) {
         if ordinal == start { selected = begin; }
         ordinal = ordinal + 1;
         if ordinal == end { return input.slice(if start == end { finish_offset } else { selected }, finish_offset); }
