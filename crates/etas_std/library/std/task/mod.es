@@ -40,8 +40,8 @@ public flow run<T, effect E>(body: (SchedulerHandle) -> T ![E], implementation: 
         let adapter = std.task.scheduler.handlers(scheduler);
         let channels: ![ChannelOps => []] = Channel.handlers(scheduler);
         return handle {
-            handle { body(scheduler) } with channels
-        } with adapter;
+            handle { body(scheduler) } with adapter
+        } with channels;
     }, false);
 }
 @std.role("std.task.start")
