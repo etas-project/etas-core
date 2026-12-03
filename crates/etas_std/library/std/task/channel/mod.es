@@ -41,7 +41,7 @@ impl Channel {
         };
     }
 
-    public flow bounded<T>(capacity: usize) -> Result<(Sender<T>, Receiver<T>), ChannelError> ![ChannelOps] {
+    public flow bounded<T>(capacity: usize) -> Result<(Sender<T>, Receiver<T>), ChannelError> ![ChannelOps.owner] {
         if capacity == 0 { return Err(ChannelError.InvalidCapacity); }
         let owner = perform ChannelOps.owner();
         let queue: BoundedDeque<T> = BoundedDeque.new(capacity)?.unwrap();
@@ -62,7 +62,7 @@ impl Cell {
 }
 
 impl Sender<T> {
-    public flow send(self, value: T) -> Result<unit, SendError<T>> ![ChannelOps] {
+    public flow send(self, value: T) -> Result<unit, SendError<T>> ![ChannelOps.send] {
         let decision: Decision<(Sender<T>, T), Result<unit, SendError<T>>> = perform ChannelOps.send(self, value);
         return match decision {
             Decision.Ready(reply) => reply,
@@ -83,7 +83,7 @@ impl Sender<T> {
         }
     }
 
-    public flow try_send(self, value: T) -> Result<unit, TrySendError<T>> ![ChannelOps] {
+    public flow try_send(self, value: T) -> Result<unit, TrySendError<T>> ![ChannelOps.try_send] {
         let decision: Decision<(Sender<T>, T), Result<unit, TrySendError<T>>> = perform ChannelOps.try_send(self, value);
         return match decision {
             Decision.Ready(reply) => reply,
@@ -101,7 +101,7 @@ impl Sender<T> {
         }
     }
 
-    public flow close(self) -> unit ![ChannelOps] {
+    public flow close(self) -> unit ![ChannelOps.close] {
         let decision: Decision<Sender<T>, unit> = perform ChannelOps.close(self);
         return match decision {
             Decision.Ready(reply) => reply,
@@ -119,7 +119,7 @@ impl Sender<T> {
 }
 
 impl Receiver<T> {
-    public flow recv(self) -> Result<Option<T>, ReceiveError> ![ChannelOps] {
+    public flow recv(self) -> Result<Option<T>, ReceiveError> ![ChannelOps.recv] {
         let decision: Decision<Receiver<T>, Result<Option<T>, ReceiveError>> = perform ChannelOps.recv(self);
         return match decision {
             Decision.Ready(reply) => reply,
@@ -141,7 +141,7 @@ impl Receiver<T> {
         }
     }
 
-    public flow try_recv(self) -> Result<T, TryReceiveError> ![ChannelOps] {
+    public flow try_recv(self) -> Result<T, TryReceiveError> ![ChannelOps.try_recv] {
         let decision: Decision<Receiver<T>, Result<T, TryReceiveError>> = perform ChannelOps.try_recv(self);
         return match decision {
             Decision.Ready(reply) => reply,
@@ -162,7 +162,7 @@ impl Receiver<T> {
         }
     }
 
-    public flow close(self) -> unit ![ChannelOps] {
+    public flow close(self) -> unit ![ChannelOps.close] {
         let sender: Sender<T> = Sender { owner= self.owner, id= self.id };
         return sender.close();
     }
