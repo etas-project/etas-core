@@ -181,24 +181,22 @@ impl OpenAiProtocolAdapter {
                 self.transport.clone().with_retry(RetryPolicy::none())
             }
         };
-        let body = encode_openai_chat_request_with_dialect(
+        let body = encode_openai_chat_request_with_dialect_body(
             &request,
             self.dialect,
             self.omlx_options.as_ref(),
             self.typed_output_encoding,
         )?;
-        let response = match operation {
-            Some(operation) => {
-                transport
-                    .send_json_scoped("/chat/completions", body, budget_deadline, operation)
-                    .await?
-            }
-            None => {
-                transport
-                    .send_json_with_deadline("/chat/completions", body, budget_deadline)
-                    .await?
-            }
-        };
+        let response = transport
+            .send_model(
+                "/chat/completions",
+                body,
+                budget_deadline,
+                operation,
+                super::stream::StreamProtocol::OpenAi,
+                &request,
+            )
+            .await?;
         if !(200..300).contains(&response.status) {
             return Err(HostError::new(
                 HostErrorCode::ProviderRejected,
@@ -242,12 +240,28 @@ impl ModelClient for OpenAiProtocolAdapter {
     }
 }
 
+#[cfg(test)]
 fn encode_openai_chat_request_with_dialect(
     request: &ModelRequest,
     dialect: OpenAiProviderDialect,
     omlx_options: Option<&OmlxRequestOptions>,
     typed_output_encoding: Option<OpenAiTypedOutputEncoding>,
 ) -> Result<String, HostError> {
+    encode_openai_chat_request_with_dialect_body(
+        request,
+        dialect,
+        omlx_options,
+        typed_output_encoding,
+    )
+    .map(|body| body.to_string())
+}
+
+fn encode_openai_chat_request_with_dialect_body(
+    request: &ModelRequest,
+    dialect: OpenAiProviderDialect,
+    omlx_options: Option<&OmlxRequestOptions>,
+    typed_output_encoding: Option<OpenAiTypedOutputEncoding>,
+) -> Result<Value, HostError> {
     let encoding = output::resolve(dialect, typed_output_encoding)?;
     let require_model_tool =
         !request.tools.is_empty() && !matches!(request.tool_choice, ModelToolChoice::Auto);
@@ -320,7 +334,7 @@ fn encode_openai_chat_request_with_dialect(
             }
         }
     }
-    Ok(Value::Object(body).to_string())
+    Ok(Value::Object(body))
 }
 
 fn insert_model_tools(
@@ -853,6 +867,99 @@ mod tests {
             trace: TraceContext::root(TraceId(1)),
             budget: ExecutionBudget::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn streamed_text_arrives_before_provider_finishes_the_request() {
+        use crate::{
+            execution::ExecutionScope,
+            model::{stream::ModelTextSink, timing::ModelTimingRecorder},
+        };
+        use std::{sync::Arc, time::Duration};
+        use tokio::{
+            io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+            net::TcpListener,
+            sync::mpsc,
+            time::timeout,
+        };
+
+        #[derive(Debug)]
+        struct Reader(mpsc::UnboundedSender<(HostRequestId, String)>);
+        impl ModelTextSink for Reader {
+            fn text_delta(&self, id: HostRequestId, text: &str) {
+                self.0.send((id, text.into())).unwrap();
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adapter = OpenAiProtocolAdapter::try_new_with_policy(
+            format!("http://{}", listener.local_addr().unwrap()),
+            PrivateResolutionPolicy::AllowPrivate,
+        )
+        .unwrap();
+        let mut request = typed_request();
+        request.response_schema = None;
+        let id = request.id;
+        let scope = ExecutionScope::new();
+        let operation = scope
+            .register(None, Some(id), request.trace.clone())
+            .unwrap();
+        operation.begin_dispatch().unwrap();
+        let (send, mut deltas) = mpsc::unbounded_channel();
+        let timing = ModelTimingRecorder::new(std::time::Instant::now());
+        let ctx = operation
+            .context()
+            .clone()
+            .with_model_text(Arc::new(Reader(send)))
+            .with_model_timing(timing.clone());
+        let mut call = tokio::spawn(async move { adapter.complete_scoped(request, &ctx).await });
+        let (socket, _) = tokio::select! {
+            connection = listener.accept() => connection.unwrap(),
+            result = &mut call => panic!("request ended before reaching the test server: {result:?}"),
+        };
+        let mut peer = BufReader::new(socket);
+        let mut line = String::new();
+        let mut length = 0;
+        loop {
+            line.clear();
+            assert!(peer.read_line(&mut line).await.unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some((key, value)) = line.split_once(':')
+                && key.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        let mut request = vec![0; length];
+        peer.read_exact(&mut request).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&request).unwrap()["stream"],
+            true
+        );
+        peer.get_mut().write_all("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"卡顿发生在\"}}]}\n\n".as_bytes()).await.unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(3), deltas.recv())
+                .await
+                .unwrap(),
+            Some((id, "卡顿发生在".into()))
+        );
+        assert!(!call.is_finished());
+        peer.get_mut().write_all("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"文本换行阶段\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".as_bytes()).await.unwrap();
+        drop(peer);
+        let output = call.await.unwrap().unwrap().result.unwrap();
+        assert_eq!(
+            output.message.content,
+            vec![ModelContent::Text("卡顿发生在文本换行阶段".into())]
+        );
+        assert_eq!(deltas.recv().await, Some((id, "文本换行阶段".into())));
+        let timing = timing.completion_dispatched();
+        assert_eq!(timing.attempts.len(), 1);
+        assert!(timing.first_text_us.is_some());
+        operation
+            .complete(crate::execution::ExternalOutcome::Confirmed, vec![])
+            .unwrap();
     }
 
     #[test]

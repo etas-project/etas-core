@@ -110,19 +110,17 @@ impl AnthropicProtocolAdapter {
                 self.transport.clone().with_retry(RetryPolicy::none())
             }
         };
-        let body = encode_anthropic_messages_request(&request)?;
-        let response = match operation {
-            Some(operation) => {
-                transport
-                    .send_json_scoped("/v1/messages", body, budget_deadline, operation)
-                    .await?
-            }
-            None => {
-                transport
-                    .send_json_with_deadline("/v1/messages", body, budget_deadline)
-                    .await?
-            }
-        };
+        let body = encode_anthropic_messages_request_body(&request)?;
+        let response = transport
+            .send_model(
+                "/v1/messages",
+                body,
+                budget_deadline,
+                operation,
+                super::stream::StreamProtocol::Anthropic,
+                &request,
+            )
+            .await?;
         if !(200..300).contains(&response.status) {
             return Err(HostError::new(
                 HostErrorCode::ProviderRejected,
@@ -166,7 +164,12 @@ impl ModelClient for AnthropicProtocolAdapter {
     }
 }
 
+#[cfg(test)]
 fn encode_anthropic_messages_request(request: &ModelRequest) -> Result<String, HostError> {
+    encode_anthropic_messages_request_body(request).map(|body| body.to_string())
+}
+
+fn encode_anthropic_messages_request_body(request: &ModelRequest) -> Result<Value, HostError> {
     let require_model_tool =
         !request.tools.is_empty() && !matches!(request.tool_choice, ModelToolChoice::Auto);
     if !request.options.metadata.is_empty() {
@@ -299,7 +302,7 @@ fn encode_anthropic_messages_request(request: &ModelRequest) -> Result<String, H
             body.insert("tool_choice".to_owned(), tool_choice);
         }
     }
-    Ok(Value::Object(body).to_string())
+    Ok(Value::Object(body))
 }
 
 fn anthropic_tool_choice(choice: &ModelToolChoice) -> Result<Option<Value>, HostError> {

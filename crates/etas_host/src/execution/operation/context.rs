@@ -12,10 +12,24 @@ pub struct OperationContext {
     trace: TraceContext,
     signal: CancelSignal,
     resource_scope: Option<ExecutionScope>,
+    model_text: Option<std::sync::Arc<dyn crate::model::stream::ModelTextSink>>,
     model_timing: Option<crate::model::timing::ModelTimingRecorder>,
 }
 
 impl OperationContext {
+    /// Receive transient assistant text for this operation and its supervised transport.
+    pub fn with_model_text(
+        mut self,
+        sink: std::sync::Arc<dyn crate::model::stream::ModelTextSink>,
+    ) -> Self {
+        self.model_text = Some(sink);
+        self
+    }
+
+    pub fn model_text(&self) -> Option<&std::sync::Arc<dyn crate::model::stream::ModelTextSink>> {
+        self.model_text.as_ref()
+    }
+
     pub fn with_model_timing(
         mut self,
         recorder: crate::model::timing::ModelTimingRecorder,
@@ -77,6 +91,7 @@ impl OperationContext {
                 .register_child(self.operation, self.request, self.trace.clone())?;
         let mut context = registration.context().clone();
         context.resource_scope.clone_from(&self.resource_scope);
+        context.model_text.clone_from(&self.model_text);
         context.model_timing.clone_from(&self.model_timing);
         let task = tokio::spawn(async move {
             if let Err(error) = registration.begin_dispatch() {
@@ -128,6 +143,7 @@ impl OperationContext {
             signal,
             resource_scope: None,
             model_timing: None,
+            model_text: None,
         }
     }
     pub fn scope(&self) -> ScopeId {

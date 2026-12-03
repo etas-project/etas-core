@@ -5,6 +5,12 @@ import std.fs.{Region, WorkspacePath, FsStat};
 
 // Rust binds execution tags and host capabilities; source owns declarations.
 
+public effect ModelText {
+    @default_handler
+    action delta(request_id: u64, text: string) -> unit ![];
+}
+
+// Text generations may request ModelText.delta repeatedly. Its default returns unit.
 @std.role("std.effects.Agentic")
 public effect Agentic {
     @default_handler

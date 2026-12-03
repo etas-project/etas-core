@@ -10,7 +10,10 @@ use crate::{
     TransportTimeoutPolicy,
 };
 
-use crate::model::timing::HttpAttempt;
+use crate::model::{
+    stream::{EventReader, StreamRequest},
+    timing::HttpAttempt,
+};
 
 use super::{TransportEndpointAuthority, TransportEndpointResolver};
 
@@ -64,7 +67,8 @@ impl HttpTransport {
         body: String,
         outer_deadline: Option<tokio::time::Instant>,
     ) -> Result<HttpResponse, HostError> {
-        self.send_json_inner(path, body, outer_deadline, None).await
+        self.send_json_inner(path, body, outer_deadline, None, None)
+            .await
     }
 
     pub async fn send_json_scoped(
@@ -74,7 +78,36 @@ impl HttpTransport {
         outer_deadline: Option<tokio::time::Instant>,
         operation: &crate::execution::OperationContext,
     ) -> Result<HttpResponse, HostError> {
-        self.send_json_inner(path, body, outer_deadline, Some(operation))
+        self.send_json_inner(path, body, outer_deadline, Some(operation), None)
+            .await
+    }
+
+    pub(crate) async fn send_model(
+        &self,
+        path: &str,
+        mut body: serde_json::Value,
+        deadline: Option<tokio::time::Instant>,
+        operation: Option<&crate::execution::OperationContext>,
+        protocol: crate::model::stream::StreamProtocol,
+        request: &crate::ModelRequest,
+    ) -> Result<HttpResponse, HostError> {
+        let mut stream = operation.and_then(|op| {
+            let sink = op
+                .model_text()
+                .filter(|_| request.response_schema.is_none())?;
+            body["stream"] = true.into();
+            if matches!(protocol, crate::model::stream::StreamProtocol::OpenAi) {
+                body["stream_options"] = serde_json::json!({"include_usage": true});
+            }
+            Some(StreamRequest {
+                protocol,
+                id: request.id,
+                sink,
+                timing: op.model_timing(),
+                opened: false,
+            })
+        });
+        self.send_json_inner(path, body.to_string(), deadline, operation, stream.as_mut())
             .await
     }
 
@@ -84,6 +117,7 @@ impl HttpTransport {
         body: String,
         outer_deadline: Option<tokio::time::Instant>,
         operation: Option<&crate::execution::OperationContext>,
+        mut stream: Option<&mut StreamRequest<'_>>,
     ) -> Result<HttpResponse, HostError> {
         if self.retry.attempts == 0 {
             return Err(HostError::new(
@@ -111,12 +145,20 @@ impl HttpTransport {
                     HttpRequest {
                         method: "POST".to_owned(),
                         path: path.to_owned(),
-                        headers: vec![("Content-Type".to_owned(), "application/json".to_owned())],
+                        headers: if stream.is_some() {
+                            vec![
+                                ("Content-Type".into(), "application/json".into()),
+                                ("Accept".into(), "text/event-stream".into()),
+                            ]
+                        } else {
+                            vec![("Content-Type".into(), "application/json".into())]
+                        },
                         body: body.clone(),
                     },
                     deadline,
                     attempt_context,
                     timing.as_ref(),
+                    stream.as_deref_mut(),
                 )
                 .await;
             drop(timing);
@@ -133,7 +175,9 @@ impl HttpTransport {
             match result {
                 Ok(response) => return Ok(response),
                 Err(error) => {
-                    if error.code == HostErrorCode::Cancelled {
+                    if error.code == HostErrorCode::Cancelled
+                        || stream.as_ref().is_some_and(|s| s.opened)
+                    {
                         return Err(error);
                     }
                     last_error = Some(error);
@@ -163,7 +207,8 @@ impl HttpTransport {
 
     pub async fn send_once(&self, request: HttpRequest) -> Result<HttpResponse, HostError> {
         let deadline = self.effective_deadline(None);
-        self.send_once_before(request, deadline, None, None).await
+        self.send_once_before(request, deadline, None, None, None)
+            .await
     }
 
     async fn send_once_before(
@@ -172,6 +217,7 @@ impl HttpTransport {
         deadline: tokio::time::Instant,
         context: Option<&crate::execution::OperationContext>,
         timing: Option<&HttpAttempt<'_>>,
+        stream: Option<&mut StreamRequest<'_>>,
     ) -> Result<HttpResponse, HostError> {
         let url = self.authority.join(&request.path)?;
         let method = Method::from_bytes(request.method.as_bytes()).map_err(|error| {
@@ -187,6 +233,7 @@ impl HttpTransport {
                 deadline,
                 context,
                 timing,
+                stream,
             )
             .await?;
         let body = String::from_utf8(response.body).map_err(|error| {
@@ -217,7 +264,7 @@ impl HttpTransport {
             HostError::new(HostErrorCode::InvalidRequest, "invalid HTTP method")
                 .with_detail("error", error.to_string())
         })?;
-        self.send_request_before(method, url, headers, body, deadline, None, None)
+        self.send_request_before(method, url, headers, body, deadline, None, None, None)
             .await
     }
 
@@ -230,6 +277,7 @@ impl HttpTransport {
         deadline: tokio::time::Instant,
         context: Option<&crate::execution::OperationContext>,
         timing: Option<&HttpAttempt<'_>>,
+        stream: Option<&mut StreamRequest<'_>>,
     ) -> Result<HttpRawResponse, HostError> {
         if let Some(context) = context {
             context.signal().check()?;
@@ -261,19 +309,58 @@ impl HttpTransport {
             let status = response.status().as_u16();
             let headers = response_headers(response.headers())?;
             let read_error = |error| request_error("failed to read HTTP response", error);
-            let body = if let Some(timing) = timing {
-                let mut body = Vec::new();
-                while let Some(chunk) = response.chunk().await.map_err(read_error)? {
-                    if body.is_empty() && !chunk.is_empty() {
-                        timing.mark(|row| &mut row.first_body_us);
+            let is_sse = headers.iter().any(|(key, value)| {
+                key.eq_ignore_ascii_case("content-type")
+                    && value
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .eq_ignore_ascii_case("text/event-stream")
+            });
+            let body =
+                if let Some(stream) = stream.filter(|_| (200..300).contains(&status) && is_sse) {
+                    stream.opened = true;
+                    let mut reader = EventReader::new(stream.protocol);
+                    let mut first_body = true;
+                    let mut first_text = true;
+                    while let Some(chunk) = response.chunk().await.map_err(read_error)? {
+                        if chunk.is_empty() {
+                            continue;
+                        }
+                        if std::mem::take(&mut first_body)
+                            && let Some(timing) = timing
+                        {
+                            timing.mark(|row| &mut row.first_body_us);
+                        }
+                        if reader.push(&chunk, |text| {
+                            if std::mem::take(&mut first_text)
+                                && let Some(timing) = stream.timing
+                            {
+                                timing.text_ready();
+                            }
+                            stream.sink.text_delta(stream.id, text);
+                        })? {
+                            if let Some(timing) = timing {
+                                timing.mark(|row| &mut row.stream_complete_us);
+                            }
+                            break;
+                        }
                     }
-                    body.extend_from_slice(&chunk);
-                }
-                timing.mark(|row| &mut row.body_complete_us);
-                body
-            } else {
-                response.bytes().await.map_err(read_error)?.to_vec()
-            };
+                    reader.finish()?
+                } else if let Some(timing) = timing {
+                    let mut body = Vec::new();
+                    while let Some(chunk) = response.chunk().await.map_err(read_error)? {
+                        if body.is_empty() && !chunk.is_empty() {
+                            timing.mark(|row| &mut row.first_body_us);
+                        }
+                        body.extend_from_slice(&chunk);
+                    }
+                    timing.mark(|row| &mut row.body_complete_us);
+                    body
+                } else {
+                    response.bytes().await.map_err(read_error)?.to_vec()
+                };
             Ok(HttpRawResponse {
                 status,
                 headers,

@@ -10,6 +10,8 @@ pub struct HttpAttemptTiming {
     pub send_started_us: Option<u64>,
     pub headers_us: Option<u64>,
     pub first_body_us: Option<u64>,
+    /// Time the provider sent its terminal SSE event.
+    pub stream_complete_us: Option<u64>,
     pub body_complete_us: Option<u64>,
     pub finished_us: Option<u64>,
 }
@@ -17,6 +19,7 @@ pub struct HttpAttemptTiming {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ModelRequestTiming {
     pub attempts: Vec<HttpAttemptTiming>,
+    pub first_text_us: Option<u64>,
     pub decode_started_us: Option<u64>,
     pub decode_finished_us: Option<u64>,
     pub host_ready_us: Option<u64>,
@@ -61,6 +64,14 @@ impl ModelTimingRecorder {
         let response = decode();
         self.data.lock().unwrap().decode_finished_us = Some(self.offset());
         response
+    }
+
+    pub(crate) fn text_ready(&self) {
+        self.data
+            .lock()
+            .unwrap()
+            .first_text_us
+            .get_or_insert_with(|| self.offset());
     }
 
     pub fn host_ready(&self) {
