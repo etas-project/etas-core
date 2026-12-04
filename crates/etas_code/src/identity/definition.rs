@@ -104,7 +104,33 @@ struct DefinitionIdentity {
     kind: DefinitionKind,
 }
 
+thread_local! {
+    static DECODED_KEYS: std::cell::RefCell<Option<std::collections::HashSet<DefinitionKey>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 impl DefinitionKey {
+    /// Share equal definition identities within one decoded artifact section.
+    /// The decoding index is released when the section finishes loading.
+    pub fn with_shared_decoding<T>(decode: impl FnOnce() -> T) -> T {
+        DECODED_KEYS.with(|keys| {
+            if keys.borrow().is_some() {
+                return decode();
+            }
+            struct Scope<'a>(
+                &'a std::cell::RefCell<Option<std::collections::HashSet<DefinitionKey>>>,
+            );
+            impl Drop for Scope<'_> {
+                fn drop(&mut self) {
+                    self.0.borrow_mut().take();
+                }
+            }
+            *keys.borrow_mut() = Some(Default::default());
+            let _scope = Scope(keys);
+            decode()
+        })
+    }
+
     pub fn new(
         package: PackageKey,
         module: Vec<String>,
@@ -173,7 +199,18 @@ impl TryFrom<WireDefinition> for DefinitionKey {
     type Error = IdentityError;
     fn try_from(value: WireDefinition) -> Result<Self, Self::Error> {
         validate_schema(value.schema)?;
-        Self::new(value.package, value.module, value.declaration, value.kind)
+        let key = Self::new(value.package, value.module, value.declaration, value.kind)?;
+        Ok(DECODED_KEYS.with(|keys| {
+            let mut pool = keys.borrow_mut();
+            let Some(pool) = pool.as_mut() else {
+                return key;
+            };
+            if let Some(existing) = pool.get(&key) {
+                return existing.clone();
+            }
+            pool.insert(key.clone());
+            key
+        }))
     }
 }
 
