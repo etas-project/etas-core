@@ -56,7 +56,10 @@ pub struct RevisionInputs {
     pub parent: Option<RevisionKey>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, etas_core::RetainedSize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, etas_core::RetainedSize,
+)]
+#[serde(from = "RevisionInputs", into = "RevisionInputs")]
 pub struct RevisionInfo {
     key: RevisionKey,
     inputs: RevisionInputs,
@@ -74,5 +77,16 @@ impl RevisionInfo {
     }
     pub fn inputs(&self) -> &RevisionInputs {
         &self.inputs
+    }
+}
+
+impl From<RevisionInputs> for RevisionInfo {
+    fn from(inputs: RevisionInputs) -> Self {
+        Self::new(inputs)
+    }
+}
+impl From<RevisionInfo> for RevisionInputs {
+    fn from(revision: RevisionInfo) -> Self {
+        revision.inputs
     }
 }

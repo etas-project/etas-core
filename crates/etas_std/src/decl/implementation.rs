@@ -48,6 +48,25 @@ impl StdSourceImplementation {
     }
 }
 
+impl<'de> serde::Deserialize<'de> for StdSourceImplementation {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Image {
+            source: StdLibrarySourceId,
+            item: String,
+            determinism: StdImplementationDeterminism,
+        }
+        let image = <Image as serde::Deserialize>::deserialize(deserializer)?;
+        let item = crate::library::standard_library_source(image.source)
+            .implementations
+            .iter()
+            .copied()
+            .find(|item| *item == image.item)
+            .ok_or_else(|| serde::de::Error::custom("unknown compiler source implementation"))?;
+        Ok(Self::new(image.source, item, image.determinism))
+    }
+}
+
 #[derive(
     serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, etas_core::RetainedSize,
 )]
@@ -55,7 +74,6 @@ pub enum StdImplementationRef {
     Primitive {
         intrinsic: StdIntrinsicId,
     },
-    #[serde(skip_deserializing)]
     Source {
         target: StdSourceImplementation,
         optimized_intrinsic: Option<StdIntrinsicId>,

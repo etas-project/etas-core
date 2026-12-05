@@ -2,7 +2,17 @@ use std::{fmt, sync::Arc};
 
 use crate::{CodeFingerprint, RevisionKey, identity::canonical::CanonicalEncoder};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, etas_core::RetainedSize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    etas_core::RetainedSize,
+)]
 pub struct AnalysisFingerprint {
     revision: RevisionKey,
     analysis_configuration: CodeFingerprint,
@@ -28,7 +38,9 @@ impl AnalysisFingerprint {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, etas_core::RetainedSize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, etas_core::RetainedSize,
+)]
 pub enum AnalysisUnavailableReason {
     NotAnalyzed,
     Rejected,
@@ -40,7 +52,7 @@ pub enum AnalysisUnavailableReason {
 
 /// Internal state; source-facing fields project only matching Checked analysis.
 /// S is an immutable backend summary bundle, never an executable or permit.
-#[derive(Clone, Debug, etas_core::RetainedSize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, etas_core::RetainedSize)]
 pub enum DefinitionAnalysisState<S> {
     Checked {
         input: AnalysisFingerprint,

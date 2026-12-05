@@ -1,3 +1,3 @@
 mod reference;
 
-pub use reference::{CheckedCodeLease, CheckedCodeRef};
+pub use reference::{CheckedCodeLease, CheckedCodeRef, ExecutionCodeLease, ExecutionCodeRef};

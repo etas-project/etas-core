@@ -112,6 +112,10 @@ impl<C> FrozenDefinition<C> {
         self.environment
     }
 
+    pub fn compilation_fingerprint(&self) -> CodeFingerprint {
+        self.compilation
+    }
+
     pub fn contract_fingerprint(&self) -> CodeFingerprint {
         self.contract_fingerprint
     }

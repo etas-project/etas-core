@@ -45,6 +45,19 @@ pub struct StdRegistryImage {
 
 impl StdRegistryImage {
     pub fn capture(registry: &StdRegistry) -> Result<Self, StdRegistryValidationError> {
+        Self::capture_mode(registry, false)
+    }
+
+    /// Snapshot an existing compiler universe, including an explicitly supplied
+    /// legacy consumer registry. This is not an installed std bundle exporter.
+    pub fn capture_compiler(registry: &StdRegistry) -> Result<Self, StdRegistryValidationError> {
+        Self::capture_mode(registry, true)
+    }
+
+    fn capture_mode(
+        registry: &StdRegistry,
+        compiler: bool,
+    ) -> Result<Self, StdRegistryValidationError> {
         registry.validate()?;
         for reference in registry.native_type_references() {
             if let Some(owner) = registry.lookup_qualified_internal(&reference.path)
@@ -98,12 +111,14 @@ impl StdRegistryImage {
                 ));
             }
         }
-        if registry.symbols().any(|symbol| {
-            matches!(
-                symbol.implementation,
-                Some(StdImplementationRef::Source { .. })
-            )
-        }) {
+        if !compiler
+            && registry.symbols().any(|symbol| {
+                matches!(
+                    symbol.implementation,
+                    Some(StdImplementationRef::Source { .. })
+                )
+            })
+        {
             return Err(invalid(
                 "artifact registry still contains a legacy static source implementation",
             ));
@@ -147,6 +162,14 @@ impl StdRegistryImage {
     }
 
     pub fn into_registry(self) -> Result<StdRegistry, StdRegistryValidationError> {
+        self.restore_mode(false)
+    }
+
+    pub fn into_compiler_registry(self) -> Result<StdRegistry, StdRegistryValidationError> {
+        self.restore_mode(true)
+    }
+
+    fn restore_mode(self, compiler: bool) -> Result<StdRegistry, StdRegistryValidationError> {
         if self.schema != SCHEMA {
             return Err(invalid("incompatible standard registry image schema"));
         }
@@ -206,6 +229,16 @@ impl StdRegistryImage {
             }
         }
         for symbol in registry.symbols() {
+            if !compiler
+                && matches!(
+                    symbol.implementation,
+                    Some(StdImplementationRef::Source { .. })
+                )
+            {
+                return Err(invalid(
+                    "artifact registry contains a compiler source implementation",
+                ));
+            }
             if let Some(descriptor) = &symbol.intrinsic {
                 let binding = registry
                     .intrinsic(descriptor.id)
