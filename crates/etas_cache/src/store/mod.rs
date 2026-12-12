@@ -1,7 +1,9 @@
+#[cfg(feature = "disk")]
 mod disk;
 mod memory;
 mod r#trait;
 
+#[cfg(feature = "disk")]
 pub use disk::{
     DiskArtifactBytes, DiskArtifactStore, DiskArtifactStoreOptions, DiskArtifactStorePolicy,
     DiskPutReport, DiskPutStatus, DiskReadOptions, DiskWriteSkipReason, StoredArtifactBytes,

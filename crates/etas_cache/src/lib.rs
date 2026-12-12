@@ -21,8 +21,11 @@ pub use revision::ProjectRevision;
 pub use serialize::{ArtifactEnvelopeHeader, CompressionKind, PayloadCodec};
 pub use store::{
     ArtifactKindMemoryUsage, ArtifactPutStatus, ArtifactStore, DEFAULT_MEMORY_CACHE_BYTES,
+    MemoryArtifactStore, MemoryCacheUsage, TypedArtifactStore,
+};
+#[cfg(feature = "disk")]
+pub use store::{
     DiskArtifactBytes, DiskArtifactStore, DiskArtifactStoreOptions, DiskArtifactStorePolicy,
-    DiskPutReport, DiskPutStatus, DiskReadOptions, DiskWriteSkipReason, MemoryArtifactStore,
-    MemoryCacheUsage, StoredArtifactBytes, TypedArtifactStore,
+    DiskPutReport, DiskPutStatus, DiskReadOptions, DiskWriteSkipReason, StoredArtifactBytes,
 };
 pub use telemetry::{ArtifactTelemetry, ArtifactTelemetryKey, CacheTelemetry};

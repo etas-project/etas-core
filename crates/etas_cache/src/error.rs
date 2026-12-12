@@ -3,6 +3,7 @@ use std::{fmt, io};
 #[derive(Debug)]
 pub enum CacheError {
     Io(io::Error),
+    #[cfg(feature = "disk")]
     Sqlite(rusqlite::Error),
     Unavailable(String),
     InvalidEnvelope(String),
@@ -15,6 +16,7 @@ impl fmt::Display for CacheError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CacheError::Io(error) => write!(formatter, "cache I/O error: {error}"),
+            #[cfg(feature = "disk")]
             CacheError::Sqlite(error) => write!(formatter, "cache SQLite error: {error}"),
             CacheError::Unavailable(message) => write!(formatter, "cache unavailable: {message}"),
             CacheError::InvalidEnvelope(message) => {
@@ -33,6 +35,7 @@ impl From<io::Error> for CacheError {
     }
 }
 
+#[cfg(feature = "disk")]
 impl From<rusqlite::Error> for CacheError {
     fn from(error: rusqlite::Error) -> Self {
         CacheError::Sqlite(error)

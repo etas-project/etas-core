@@ -1,13 +1,17 @@
 [package]
 name = "etas_cache"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["disk"]
+disk = ["dep:rusqlite"]
+
 [dependencies]
 etas_core.workspace = true
 blake3.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, optional = true }
 zstd.workspace = true
