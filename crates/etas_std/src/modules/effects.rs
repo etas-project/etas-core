@@ -12,7 +12,8 @@ pub fn is_standard_effect_reference(name: &str) -> bool {
         || crate::StdSourceRole::EXECUTION_EFFECTS
             .into_iter()
             .any(|role| {
-                let owner = role.path().strip_prefix("std.effects.").unwrap();
+                // Execution effects include std.task.Async as well as std.effects.*.
+                let owner = role.path().rsplit('.').next().unwrap();
                 name == owner
                     || name
                         .strip_prefix(owner)
