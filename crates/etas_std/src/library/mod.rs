@@ -1,4 +1,5 @@
 use crate::StdLibrarySourceId;
+use std::sync::LazyLock;
 
 /// Maintainer tooling can copy the source package from its Cargo checkout.
 /// Installed compilers locate their SDK through the verified installation
@@ -29,27 +30,43 @@ const TEXT_ASSEMBLY_IMPLEMENTATIONS: &[&str] = &[
 ];
 const TEXT_FORMAT_IMPLEMENTATIONS: &[&str] = &["format"];
 
-const SOURCES: &[StdLibrarySource] = &[
-    StdLibrarySource {
-        id: StdLibrarySourceId::TextAssembly,
-        virtual_path: "etas-std://library/std/text/assembly.es",
-        module_path: &["__etas_std", "text", "assembly"],
-        source: include_str!("../../library/std/text/assembly.es"),
-        dependencies: &[],
-        implementations: TEXT_ASSEMBLY_IMPLEMENTATIONS,
-    },
-    StdLibrarySource {
-        id: StdLibrarySourceId::TextFormat,
-        virtual_path: "etas-std://library/std/text/format.es",
-        module_path: &["__etas_std", "text", "format"],
-        source: include_str!("../../library/std/text/format.es"),
-        dependencies: &[],
-        implementations: TEXT_FORMAT_IMPLEMENTATIONS,
-    },
-];
+// The embedded provider has its own private module. Include the same
+// TextBuilder and usize methods as the source SDK, keeping one module header
+// and one digest for the entire provider.
+static TEXT_ASSEMBLY: LazyLock<String> = LazyLock::new(|| {
+    let assembly = include_str!("../../library/std/text/assembly.es");
+    let builder = include_str!("../../library/std/text/builder.es")
+        .strip_prefix("module std.text;")
+        .expect("builder belongs to std.text");
+    let primitives = include_str!("../../library/std/core/primitives.es")
+        .strip_prefix("module std.core;")
+        .expect("primitive methods belong to std.core");
+    format!("{assembly}{builder}{primitives}")
+});
+
+static SOURCES: LazyLock<[StdLibrarySource; 2]> = LazyLock::new(|| {
+    [
+        StdLibrarySource {
+            id: StdLibrarySourceId::TextAssembly,
+            virtual_path: "etas-std://library/std/text/assembly.es",
+            module_path: &["__etas_std", "text", "assembly"],
+            source: &TEXT_ASSEMBLY,
+            dependencies: &[],
+            implementations: TEXT_ASSEMBLY_IMPLEMENTATIONS,
+        },
+        StdLibrarySource {
+            id: StdLibrarySourceId::TextFormat,
+            virtual_path: "etas-std://library/std/text/format.es",
+            module_path: &["__etas_std", "text", "format"],
+            source: include_str!("../../library/std/text/format.es"),
+            dependencies: &[],
+            implementations: TEXT_FORMAT_IMPLEMENTATIONS,
+        },
+    ]
+});
 
 pub fn standard_library_sources() -> &'static [StdLibrarySource] {
-    SOURCES
+    &*SOURCES
 }
 
 pub fn standard_library_source(id: StdLibrarySourceId) -> &'static StdLibrarySource {

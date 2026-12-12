@@ -13,22 +13,6 @@ public spec Index {
     flow to_usize(self) -> Option<usize> ![];
 }
 
-impl usize {
-    public flow width() -> usize ![] {
-        var remaining = usize.maximum();
-        var width: usize = 0;
-        while remaining != 0 {
-            width = width + 1;
-            remaining = remaining / 2;
-        }
-        return width;
-    }
-
-    public flow maximum() -> usize ![] {
-        return usize { bits= 340282366920938463463374607431768211455 };
-    }
-}
-
 impl i8 ~ Index {
     public flow to_usize(self) -> Option<usize> ![] {
         if self < 0 { return None; }
