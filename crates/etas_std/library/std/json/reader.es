@@ -1,22 +1,33 @@
 module std.json;
 
-type JsonReader = { private input: bytes, private offset: usize, private position: usize };
+type JsonReader = { private input: string, private offset: usize };
 
 impl JsonReader {
     flow fail(self, message: string) -> never ![Error<JsonError>] {
+        // Only diagnostics need a scalar index. Count UTF-8 leading bytes
+        // in the consumed prefix once, including any escape spelling.
+        var position: usize = 0;
+        var i: usize = 0;
+        while i < self.offset {
+            let byte = self.input.utf8.get(i).unwrap();
+            if byte < 128 || byte >= 192 { position = position + 1; }
+            i = i + 1;
+        }
         perform Error.raise<JsonError>(JsonError.InvalidJson(
-            message + " at character " + std.text.from_usize(self.position)
+            message + " at character " + std.text.from_usize(position)
         ));
     }
 
     flow peek(self) -> Option<char> ![] {
-        let lead = match self.input.get(self.offset) { None => { return None; }, Some(byte) => byte.bits };
+        let input = self.input.utf8;
+        if self.offset == input.length { return None; }
+        let lead = input.get(self.offset).unwrap().bits;
         if lead < 128 { return Some(char { bits= lead }); }
         let width: usize = if lead < 224 { 2 } else if lead < 240 { 3 } else { 4 };
         var scalar = lead % (if width == 2 { 32 } else if width == 3 { 16 } else { 8 });
         var index: usize = 1;
         while index < width {
-            scalar = scalar * 64 + self.input.get(self.offset + index).unwrap().bits % 64;
+            scalar = scalar * 64 + input.get(self.offset + index).unwrap().bits % 64;
             index = index + 1;
         }
         return Some(char { bits= scalar });
@@ -24,7 +35,6 @@ impl JsonReader {
 
     flow advance_ascii(var self) -> unit ![] {
         self.offset = self.offset + 1;
-        self.position = self.position + 1;
     }
 
     flow take(var self) -> char ![Error<JsonError>] {
@@ -34,21 +44,18 @@ impl JsonReader {
         };
         let width: usize = if scalar.bits < 128 { 1 } else if scalar.bits < 2048 { 2 } else if scalar.bits < 65536 { 3 } else { 4 };
         self.offset = self.offset + width;
-        self.position = self.position + 1;
         return scalar;
     }
 
     flow whitespace(var self) -> unit ![] {
-        while true {
-            match self.peek() {
-                Some(' ') => {},
-                Some('\t') => {},
-                Some('\r') => {},
-                Some('\n') => {},
-                _ => { return; },
-            };
-            self.advance_ascii();
+        let bytes_in = self.input.utf8;
+        var offset = self.offset;
+        while offset < bytes_in.length {
+            let byte = bytes_in.get(offset).unwrap();
+            if byte != 32 && byte != 10 && byte != 13 && byte != 9 { break; }
+            offset = offset + 1;
         }
+        self.offset = offset;
     }
 
     flow expect(var self, expected: char) -> unit ![Error<JsonError>] {
@@ -96,52 +103,54 @@ impl JsonReader {
 
     flow string(var self) -> string ![Error<JsonError>] {
         self.expect('"');
-        var scalars: Array<char> = [];
+        let input = self.input;
+        let first = self.offset;
         var text = "";
         while true {
-            if scalars.length == 64 {
-                text = text + string { scalars= scalars };
-                scalars = [];
+            let start = self.offset;
+            let end = special_offset(input.utf8, start);
+            self.offset = end;
+            if end == input.length { self.fail("unexpected end of JSON"); }
+            let delimiter = input.utf8.get(end).unwrap();
+            self.offset = end + 1;
+            if start < end {
+                let span = std.text.get_byte_slice(input, [start, end)).unwrap();
+                // A string without escapes needs no concatenation buffer.
+                if start == first && delimiter == 34 { return span; }
+                text = text + span;
             }
-            let scalar = self.take();
-            if scalar == '"' { return text + string { scalars= scalars }; }
-            if scalar == '\\' {
-                let escaped = self.take();
-                let decoded = match escaped {
-                    '"' => char { bits= 34 },
-                    '\\' => char { bits= 92 },
-                    '/' => char { bits= 47 },
-                    'b' => char { bits= 8 },
-                    'f' => char { bits= 12 },
-                    'n' => char { bits= 10 },
-                    'r' => char { bits= 13 },
-                    't' => char { bits= 9 },
-                    'u' => {
-                        var code = self.hex_quad();
-                        if code >= 55296 && code <= 56319 {
-                            self.expect('\\');
-                            self.expect('u');
-                            let low = self.hex_quad();
-                            if low < 56320 || low > 57343 {
-                                self.fail("expected a low Unicode surrogate");
-                            }
-                            code = 65536 + (code - 55296) * 1024 + low - 56320;
+            if delimiter == 34 { return text; }
+            if delimiter < 32 { self.fail("unescaped control character in JSON string"); }
+            let escaped = self.take();
+            let decoded = match escaped {
+                '"' => char { bits= 34 },
+                '\\' => char { bits= 92 },
+                '/' => char { bits= 47 },
+                'b' => char { bits= 8 },
+                'f' => char { bits= 12 },
+                'n' => char { bits= 10 },
+                'r' => char { bits= 13 },
+                't' => char { bits= 9 },
+                'u' => {
+                    var code = self.hex_quad();
+                    if code >= 55296 && code <= 56319 {
+                        self.expect('\\');
+                        self.expect('u');
+                        let low = self.hex_quad();
+                        if low < 56320 || low > 57343 {
+                            self.fail("expected a low Unicode surrogate");
                         }
-                        let decoded = match char.from_u32(code) {
-                            Some(value) => value,
-                            None => self.fail("invalid Unicode scalar in JSON escape"),
-                        };
-                        decoded
-                    },
-                    _ => self.fail("invalid JSON string escape"),
-                };
-                scalars = scalars + [decoded];
-            } else {
-                if scalar.to_u32() < 32 {
-                    self.fail("unescaped control character in JSON string");
-                }
-                scalars = scalars + [scalar];
-            }
+                        code = 65536 + (code - 55296) * 1024 + low - 56320;
+                    }
+                    let decoded = match char.from_u32(code) {
+                        Some(value) => value,
+                        None => self.fail("invalid Unicode scalar in JSON escape"),
+                    };
+                    decoded
+                },
+                _ => self.fail("invalid JSON string escape"),
+            };
+            text = text + std.text.from_char(decoded);
         }
     }
 
@@ -211,7 +220,7 @@ impl JsonReader {
     flow digits(var self) -> usize ![] {
         let start = self.offset;
         while true {
-            match self.input.get(self.offset) {
+            match self.input.utf8.get(self.offset) {
                 Some(byte) => { if byte < 48 || byte > 57 { break; } },
                 None => { break; },
             };
@@ -237,8 +246,7 @@ impl JsonReader {
             if sign == Some('+') || sign == Some('-') { self.advance_ascii(); }
             if self.digits() == 0 { self.fail("expected exponent digits"); }
         }
-        let token = self.input[start, self.offset)?.unwrap();
-        let text = std.codec.text.utf8_decode(token, std.codec.text.Strict).unwrap();
+        let text = std.text.get_byte_slice(self.input, [start, self.offset)).unwrap();
         let value = match std.text.parse_f64(text) {
             Ok(value) => value,
             Err(_) => self.fail("JSON number is outside f64 range"),

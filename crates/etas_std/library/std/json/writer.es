@@ -5,34 +5,28 @@ type JsonWriter = {};
 impl JsonWriter {
     flow quote(self, text: string) -> string ![] {
         let input = text.utf8;
+        var offset = special_offset(input, 0);
+        if offset == input.length { return "\"" + text + "\""; }
         var start: usize = 0;
-        var offset: usize = 0;
         var output = "\"";
-        for byte in input {
-            if byte < 32 || byte == 34 || byte == 92 {
-                if start < offset {
-                    let part = input[start, offset)?.unwrap();
-                    output = output + std.codec.text.utf8_decode(part, std.codec.text.Strict).unwrap();
-                }
-                output = output + match byte.bits {
-                    34 => "\\\"", 92 => "\\\\", 8 => "\\b", 12 => "\\f",
-                    10 => "\\n", 13 => "\\r", 9 => "\\t",
-                    _ => {
-                        let high = std.text.char_get("0123456789abcdef", byte.bits / 16).unwrap();
-                        let low = std.text.char_get("0123456789abcdef", byte.bits % 16).unwrap();
-                        "\\u00" + std.text.from_char(high) + std.text.from_char(low)
-                    },
-                };
-                start = offset + 1;
+        while true {
+            if start < offset {
+                output = output + std.text.get_byte_slice(text, [start, offset)).unwrap();
             }
-            offset = offset + 1;
+            if offset == input.length { return output + "\""; }
+            let byte = input.get(offset).unwrap();
+            output = output + match byte.bits {
+                34 => "\\\"", 92 => "\\\\", 8 => "\\b", 12 => "\\f",
+                10 => "\\n", 13 => "\\r", 9 => "\\t",
+                _ => {
+                    let high = std.text.char_get("0123456789abcdef", byte.bits / 16).unwrap();
+                    let low = std.text.char_get("0123456789abcdef", byte.bits % 16).unwrap();
+                    "\\u00" + std.text.from_char(high) + std.text.from_char(low)
+                },
+            };
+            start = offset + 1;
+            offset = special_offset(input, start);
         }
-        if start == 0 { return "\"" + text + "\""; }
-        if start < input.length {
-            let part = input[start, input.length)?.unwrap();
-            output = output + std.codec.text.utf8_decode(part, std.codec.text.Strict).unwrap();
-        }
-        return output + "\"";
     }
 
     flow number(self, value: f64) -> string ![Error<JsonError>] {
@@ -88,14 +82,42 @@ impl JsonWriter {
                 text + "]"
             },
             JsonValue.Object(values) => {
-                var ordered: std.collections.OrderedMap<string, JsonValue> = std.collections.OrderedMap.new();
+                let count = values.len();
+                if count == 0 { return "{}"; }
+                let short = count <= 8;
+                // Keep only two string descriptors per field. Sort by the original
+                // key so escaping quotes or control characters cannot change order.
+                var fields: Array<(string, string)> = [];
                 for (key, value) in values {
-                    ordered = ordered.insert(key, value);
+                    let encoded = self.value(value);
+                    if count == 1 { return "{" + self.quote(key) + ":" + encoded + "}"; }
+                    fields = fields.push((key, encoded));
+                    // Insertion sort avoids merge workspaces for short records.
+                    if short {
+                        var slot = fields.length - 1;
+                        while slot > 0 {
+                            let previous = fields.get(slot - 1).unwrap();
+                            let (name, _) = previous;
+                            if name <= key { break; }
+                            fields = fields.set(slot, previous)?.unwrap();
+                            slot = slot - 1;
+                        }
+                        if slot + 1 < fields.length {
+                            fields = fields.set(slot, (key, encoded))?.unwrap();
+                        }
+                    }
+                }
+                if !short {
+                    fields = std.collections.sort_by(fields, (a: (string, string), b: (string, string)) => {
+                        let (left, _) = a;
+                        let (right, _) = b;
+                        return if left < right { -1 } else if left > right { 1 } else { 0 };
+                    });
                 }
                 var text = "{";
                 var separator = "";
-                for (key, value) in ordered.iter() {
-                    text = text + separator + self.quote(key) + ":" + self.value(value);
+                for (key, encoded) in fields {
+                    text = text + separator + self.quote(key) + ":" + encoded;
                     separator = ",";
                 }
                 text + "}"

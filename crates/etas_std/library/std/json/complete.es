@@ -16,11 +16,22 @@ public enum JsonValue {
 }
 
 public flow parse(text: string) -> Result<JsonValue, JsonError> ![] {
-    var reader = JsonReader { input= text.utf8, offset= 0, position= 0 };
+    var reader = JsonReader { input= text, offset= 0 };
     return reader.document()?;
 }
 
 public flow stringify(value: JsonValue) -> Result<string, JsonError> ![] {
     let writer = JsonWriter {};
     return writer.value(value)?;
+}
+
+// All delimiters are ASCII. A UTF-8 continuation can never end the span.
+flow special_offset(input: bytes, start: usize) -> usize ![] {
+    var i = start;
+    while i < input.length {
+        let b = input.get(i).unwrap();
+        if b < 32 || b == 34 || b == 92 { break; }
+        i = i + 1;
+    }
+    return i;
 }
