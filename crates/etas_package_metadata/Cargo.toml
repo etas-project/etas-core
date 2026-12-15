@@ -10,6 +10,6 @@ repository.workspace = true
 etas_code.workspace = true
 etas_core.workspace = true
 blake3.workspace = true
-prost = "0.13"
+prost = ">=0.13"
 serde = { workspace = true, features = ["derive"] }
 zstd.workspace = true

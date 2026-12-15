@@ -19,32 +19,32 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/etas-project/etas-core"
 
 [workspace.dependencies]
-icu_properties = { version = "=2.1.2", default-features = false, features = ["compiled_data"] }
-etas_builtin = { path = "crates/etas_builtin" }
-etas_cache = { path = "crates/etas_cache" }
-etas_code = { path = "crates/etas_code" }
-etas_core = { path = "crates/etas_core" }
-etas_memory_derive = { path = "crates/etas_memory_derive" }
-etas_host = { path = "crates/etas_host" }
-etas_package_metadata = { path = "crates/etas_package_metadata" }
-etas_std = { path = "crates/etas_std" }
-etas_utils = { path = "crates/etas_utils" }
-blake3 = "1"
-cap-std = "3.4"
-cap-fs-ext = "3.4"
-getrandom = "0.3"
-ring = "0.17.14"
-zeroize = "1"
-libc = "0.2"
-prost = "0.13"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pki-types = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
-tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
-webpki-roots = "1"
-zstd = "0.13"
+icu_properties = { version = ">=2.1.2", default-features = false, features = ["compiled_data"] }
+etas_builtin = { version = ">=0.1.1", path = "crates/etas_builtin" }
+etas_cache = { version = ">=0.1.2", path = "crates/etas_cache" }
+etas_code = { version = ">=0.6.2", path = "crates/etas_code" }
+etas_core = { version = ">=0.2.2", path = "crates/etas_core" }
+etas_memory_derive = { version = ">=0.1.0", path = "crates/etas_memory_derive" }
+etas_host = { version = ">=0.6.8", path = "crates/etas_host" }
+etas_package_metadata = { version = ">=0.6.1", path = "crates/etas_package_metadata" }
+etas_std = { version = ">=0.15.0", path = "crates/etas_std" }
+etas_utils = { version = ">=0.1.2", path = "crates/etas_utils" }
+blake3 = ">=1"
+cap-std = ">=3.4"
+cap-fs-ext = ">=3.4"
+getrandom = ">=0.3"
+ring = ">=0.17.14"
+zeroize = ">=1"
+libc = ">=0.2"
+prost = ">=0.13"
+reqwest = { version = ">=0.12", default-features = false, features = ["json", "rustls-tls"] }
+rustls = { version = ">=0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = ">=1"
+rusqlite = { version = ">=0.32", features = ["bundled"] }
+serde = { version = ">=1", features = ["derive"] }
+serde_json = { version = ">=1", features = ["raw_value"] }
+tokio = { version = ">=1", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = ">=0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = ">=0.7", default-features = false, features = ["rt"] }
+webpki-roots = ">=1"
+zstd = ">=0.13"

@@ -29,13 +29,13 @@ tokio-util.workspace = true
 webpki-roots.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-close_fds = "0.3.2"
+close_fds = ">=0.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-landlock = "0.4.5"
-arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+landlock = ">=0.4.5"
+arboard = { version = ">=3.6", default-features = false, features = ["wayland-data-control"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "0.6", features = ["exception"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2 = { version = ">=0.6", features = ["exception"] }
+objc2-app-kit = { version = ">=0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = ">=0.3", default-features = false, features = ["std", "NSString"] }
