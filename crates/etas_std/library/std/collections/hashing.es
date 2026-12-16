@@ -96,7 +96,7 @@ impl isize ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
         var data: Array<u8> = [];
         var bits = self.bits;
-        var remaining_width = usize.maximum().bits;
+        var remaining_width = usize::maximum().bits;
         var offset: usize = 0;
         while remaining_width != 0 {
             data = data.push(u8 { bits= bits % 256 });
@@ -181,7 +181,7 @@ impl usize ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
         var data: Array<u8> = [];
         var bits = self.bits;
-        var remaining_width = usize.maximum().bits;
+        var remaining_width = usize::maximum().bits;
         var offset: usize = 0;
         while remaining_width != 0 {
             data = data.push(u8 { bits= bits % 256 });

@@ -340,7 +340,7 @@ public flow from_isize(value: isize) -> string ![] {
 public flow parse_isize(text: string) -> Result<isize, TextError> ![] {
     var maximum: isize = 0;
     var bit: usize = 0;
-    let width = usize.width() - 1;
+    let width = usize::width() - 1;
     while bit < width {
         maximum = maximum * 2 + 1;
         bit = bit + 1;
@@ -655,7 +655,7 @@ public flow from_usize(value: usize) -> string ![] {
 public flow parse_usize(text: string) -> Result<usize, TextError> ![] {
     var maximum: usize = 0;
     var bit: usize = 0;
-    let width = usize.width();
+    let width = usize::width();
     while bit < width {
         maximum = maximum * 2 + 1;
         bit = bit + 1;

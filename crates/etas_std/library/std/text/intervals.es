@@ -15,7 +15,7 @@ impl Range<I> {
             Some(value) => value,
             None => { return Err(InvalidRange); },
         };
-        let maximum = usize.maximum();
+        let maximum = usize::maximum();
         if !self.include_start {
             if start == maximum { return Err(InvalidRange); }
             start = start + 1;
@@ -99,7 +99,7 @@ public flow replace_range<I ~ Index>(text: string, range: Range<I>, replacement:
         perform Error::raise<TextError>(NotCharBoundary);
     }
     let remaining = text.length - (end - start);
-    if replacement.length > usize.maximum() - remaining {
+    if replacement.length > usize::maximum() - remaining {
         perform Error::raise<TextError>(LengthOverflow);
     }
     let before = TextSpan { input= input, start= 0, end= start }.materialize();

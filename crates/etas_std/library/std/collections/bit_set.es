@@ -39,7 +39,7 @@ impl BitSet {
         return (self.words.get(offset / 64).unwrap().bits / BitSet::mask(offset % 64)) % 2 == 1;
     }
     public flow insert<I ~ Index>(self, index: I) -> BitSet ![Error<std.runtime.error.IndexError>] {
-        let offset = match index.to_usize() { None => usize.maximum(), Some(value) => value };
+        let offset = match index.to_usize() { None => usize::maximum(), Some(value) => value };
         if offset >= self.size { perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= offset, length= self.size }); }
         let mask = BitSet::mask(offset % 64);
         let old = self.words.get(offset / 64).unwrap().bits;
@@ -48,7 +48,7 @@ impl BitSet {
         return BitSet { size= self.size, words= words };
     }
     public flow remove<I ~ Index>(self, index: I) -> BitSet ![Error<std.runtime.error.IndexError>] {
-        let offset = match index.to_usize() { None => usize.maximum(), Some(value) => value };
+        let offset = match index.to_usize() { None => usize::maximum(), Some(value) => value };
         if offset >= self.size { perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= offset, length= self.size }); }
         let mask = BitSet::mask(offset % 64);
         let old = self.words.get(offset / 64).unwrap().bits;

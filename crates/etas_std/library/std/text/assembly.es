@@ -27,7 +27,7 @@ public flow join(parts: Array<string>, separator: string) -> string ![] {
 
 public flow repeat(text: string, count: usize) -> string ![Error<TextError>] {
     if text.length == 0 || count == 0 { return ""; }
-    if count > usize.maximum() / text.length {
+    if count > usize::maximum() / text.length {
         perform Error::raise<TextError>(TextError::NumericOverflow);
     }
     var output = TextBuilder::new();

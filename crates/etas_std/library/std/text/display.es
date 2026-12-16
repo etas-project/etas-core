@@ -166,7 +166,7 @@ impl WidthPolicy {
             var position = at;
             for part in std.text.unicode.graphemes(region) {
                 let cells = match self.cluster(part) { Ok(n) => n, Err(e) => { return Err(e); } };
-                if cells > usize.maximum() - column { return Err(DisplayError::LengthOverflow); }
+                if cells > usize::maximum() - column { return Err(DisplayError::LengthOverflow); }
                 let next = column + cells;
                 if track_columns {
                     position = position + part.length;
@@ -254,12 +254,12 @@ public flow expand_tabs(text: string, tab_width: usize, start_column: usize = 0,
                 TextSpan { input= input, start= start, end= offset }.materialize()
             };
             let cells = match display_width(part, policy) { Ok(n) => n, Err(e) => { return Err(e); } };
-            if cells > usize.maximum() - column { return Err(DisplayError::LengthOverflow); }
+            if cells > usize::maximum() - column { return Err(DisplayError::LengthOverflow); }
             column = column + cells;
             if start == 0 && offset == input.length { return Ok(text); }
             if offset == input.length { chunks = (part, 0) :: chunks; break; }
             let spaces = tab_width - column % tab_width;
-            if spaces > usize.maximum() - column || spaces - 1 > usize.maximum() - length {
+            if spaces > usize::maximum() - column || spaces - 1 > usize::maximum() - length {
                 return Err(DisplayError::LengthOverflow);
             }
             column = column + spaces;

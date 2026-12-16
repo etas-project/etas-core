@@ -142,7 +142,7 @@ impl JsonReader {
                         }
                         code = 65536 + (code - 55296) * 1024 + low - 56320;
                     }
-                    let decoded = match char.from_u32(code) {
+                    let decoded = match char::from_u32(code) {
                         Some(value) => value,
                         None => self.fail("invalid Unicode scalar in JSON escape"),
                     };

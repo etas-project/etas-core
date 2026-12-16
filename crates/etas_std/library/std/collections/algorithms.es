@@ -24,7 +24,7 @@ impl Array<T> {
             Some(value) => value,
             None => perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError {
-                    index= match index.to_usize() { Some(offset) => offset, None => usize.maximum() },
+                    index= match index.to_usize() { Some(offset) => offset, None => usize::maximum() },
                     length= self.length,
                 },
             ),
@@ -96,7 +96,7 @@ impl List<T> {
             Some(value) => value,
             None => perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError {
-                    index= match index.to_usize() { Some(offset) => offset, None => usize.maximum() },
+                    index= match index.to_usize() { Some(offset) => offset, None => usize::maximum() },
                     length= self.len(),
                 },
             ),
@@ -169,7 +169,7 @@ impl Slice<T> {
             Some(value) => value,
             None => perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError {
-                    index= match index.to_usize() { Some(offset) => offset, None => usize.maximum() },
+                    index= match index.to_usize() { Some(offset) => offset, None => usize::maximum() },
                     length= self.length,
                 },
             ),
@@ -239,7 +239,7 @@ impl List<T> {
 
 impl Array<T> {
     public flow set<I ~ Index>(self, index: I, value: T) -> Array<T> ![Error<std.runtime.error.IndexError>] {
-        let offset = match index.to_usize() { Some(offset) => offset, None => usize.maximum() };
+        let offset = match index.to_usize() { Some(offset) => offset, None => usize::maximum() };
         if offset >= self.length {
             return perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError { index= offset, length= self.length },

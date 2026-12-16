@@ -13,8 +13,8 @@ public flow get<I ~ Index>(value: bytes, index: I) -> Option<u8> ![] {
 }
 public flow at<I ~ Index>(value: bytes, index: I) -> u8 ![Error<std.runtime.error.IndexError>] { return value[index]; }
 public flow slice<I ~ Index>(value: bytes, range: Range<I>) -> bytes ![Error<std.runtime.error.IndexError>] {
-    var start = match range.start.to_usize() { Some(offset) => offset, None => usize.maximum() };
-    var end = match range.end.to_usize() { Some(offset) => offset, None => usize.maximum() };
+    var start = match range.start.to_usize() { Some(offset) => offset, None => usize::maximum() };
+    var end = match range.end.to_usize() { Some(offset) => offset, None => usize::maximum() };
     if !range.include_start {
         if start >= value.length {
             perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= start, length= value.length });

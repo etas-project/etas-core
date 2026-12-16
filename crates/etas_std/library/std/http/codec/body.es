@@ -89,7 +89,7 @@ impl HttpResponseDecoder {
                         },
                         NeedMore => { break; },
                         Complete(size, _) => {
-                            let maximum = usize.maximum();
+                            let maximum = usize::maximum();
                             if size.bits > maximum.bits {
                                 return Malformed(HttpDecodeFailure { kind= InvalidChunkSize, offset= self.start });
                             }

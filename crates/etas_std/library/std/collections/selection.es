@@ -74,12 +74,12 @@ impl PartitionSelection<T> {
     }
 }
 public flow select_nth<T ~ Order, I ~ Index>(values: Array<T>, index: I) -> (Array<T>, T) ![Error<std.runtime.error.IndexError>] {
-    let ordinal = match index.to_usize() { Some(value) => value, None => usize.maximum() };
+    let ordinal = match index.to_usize() { Some(value) => value, None => usize::maximum() };
     if ordinal >= values.length { perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= ordinal, length= values.length }); }
     return PartitionSelection { compare= (a: T, b: T) => a.compare(b) }.select(values, ordinal);
 }
 public flow select_nth_by<T, I ~ Index>(values: Array<T>, index: I, compare: (T, T) -> i32 ![]) -> (Array<T>, T) ![Error<std.runtime.error.IndexError>] {
-    let ordinal = match index.to_usize() { Some(value) => value, None => usize.maximum() };
+    let ordinal = match index.to_usize() { Some(value) => value, None => usize::maximum() };
     if ordinal >= values.length { perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= ordinal, length= values.length }); }
     return PartitionSelection { compare= compare }.select(values, ordinal);
 }

@@ -172,7 +172,7 @@ public flow grapheme_slice<I ~ std.core.Index>(value: string, range: Range<I>) -
         Some(index) => index,
         None => perform Error::raise<std.text.TextError>(std.text.InvalidRange),
     };
-    let maximum = usize.maximum();
+    let maximum = usize::maximum();
     if !range.include_start {
         if start == maximum { perform Error::raise<std.text.TextError>(std.text.InvalidRange); }
         start = start + 1;
