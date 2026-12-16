@@ -9,7 +9,7 @@ let Region = std.memory.region<Schema>(stable_id= "storage-store-example", store
 flow main(args: Array<string>) -> i32 ![Error<StorageError>] {
     let key: u128 = 340282366920938463463374607431768211455;
     let sample = Sample { serial= key, reading= f32 { bits= 2143289345 }, labels= ["binary", "source"] };
-    let store = Region::Samples;
+    let store = Region.Samples;
     let intent = store.prepare_put(key, sample, WriteCondition::Any);
     let operation = intent.operation_ref();
     let receipt = match intent.commit() {

@@ -14,7 +14,7 @@ flow main(args: Array<string>) -> i32 ![Error<StorageError>] {
             resume WriteOutcome::NotCommitted(operation, MemoryWriteRejection::Unchanged);
         }
     };
-    Region::Items.delete("absent") with absent;
+    Region.Items.delete("absent") with absent;
     std.core.assert(submissions == 1);
 
     let uncertain = handler {
@@ -25,7 +25,7 @@ flow main(args: Array<string>) -> i32 ![Error<StorageError>] {
     };
     var recovery: Option<StorageOperationRef> = None;
     handle {
-        Region::Items.put("key", "value") with uncertain;
+        Region.Items.put("key", "value") with uncertain;
     } with {
         Error<StorageError>::raise(error) => {
             std.core.assert(error.code == "outcome_unknown");

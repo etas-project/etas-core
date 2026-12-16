@@ -1,6 +1,6 @@
 import std.command.{Command, run};
 
-flow main(args: Array<string>) -> i32 ![] {
+flow main(args: Array<string>) -> i32 {
     let initial: Map<string, string> = Map::new();
     let environment = initial.insert("ETAS_STD_UNUSED", "removed")
         .insert("ETAS_STD_MAP", "before")
