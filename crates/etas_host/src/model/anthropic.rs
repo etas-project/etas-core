@@ -46,7 +46,7 @@ impl AnthropicProtocolAdapter {
     ) -> Result<Self, HostError> {
         let base_url = base_url.into();
         Ok(Self {
-            transport: HttpTransport::try_new(&base_url, policy)?,
+            transport: HttpTransport::try_new(&base_url, policy)?.with_request_timeout(None),
             base_url,
         })
     }

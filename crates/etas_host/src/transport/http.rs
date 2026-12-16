@@ -1,9 +1,10 @@
-use std::{cmp, net::SocketAddr, time::Duration};
+use std::{net::SocketAddr, time::Duration};
 
 use reqwest::{
     Client, Method,
     header::{HeaderName, HeaderValue},
 };
+use tokio::time::Instant;
 
 use crate::{
     AuthConfig, HostError, HostErrorCode, PrivateResolutionPolicy, RetryPolicy,
@@ -22,7 +23,14 @@ pub struct HttpTransport {
     authority: TransportEndpointAuthority,
     pub auth: AuthConfig,
     pub timeout: TransportTimeoutPolicy,
+    request_timeout: RequestTimeout,
     pub retry: RetryPolicy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RequestTimeout {
+    Policy,
+    Override(Option<Duration>),
 }
 
 impl HttpTransport {
@@ -34,6 +42,7 @@ impl HttpTransport {
             authority: TransportEndpointAuthority::try_new(base_url, private_resolution)?,
             auth: AuthConfig::None,
             timeout: TransportTimeoutPolicy::default(),
+            request_timeout: RequestTimeout::Policy,
             retry: RetryPolicy::none(),
         })
     }
@@ -49,7 +58,28 @@ impl HttpTransport {
 
     pub fn with_timeout(mut self, timeout: TransportTimeoutPolicy) -> Self {
         self.timeout = timeout;
+        self.request_timeout = RequestTimeout::Policy;
         self
+    }
+
+    /// Set the connection limit independently of the request's total duration.
+    pub fn try_with_connect_timeout_millis(mut self, millis: u64) -> Result<Self, HostError> {
+        self.timeout.set_connect_timeout_millis(millis)?;
+        Ok(self)
+    }
+
+    /// Override the total time for a request including all attempts. With
+    /// `None`, only the caller's outer deadline and cancellation apply.
+    pub fn with_request_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.request_timeout = RequestTimeout::Override(timeout);
+        self
+    }
+
+    pub fn request_timeout(&self) -> Option<Duration> {
+        match self.request_timeout {
+            RequestTimeout::Policy => Some(self.timeout.request_deadline()),
+            RequestTimeout::Override(timeout) => timeout,
+        }
     }
 
     pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
@@ -65,7 +95,7 @@ impl HttpTransport {
         &self,
         path: &str,
         body: String,
-        outer_deadline: Option<tokio::time::Instant>,
+        outer_deadline: Option<Instant>,
     ) -> Result<HttpResponse, HostError> {
         self.send_json_inner(path, body, outer_deadline, None, None)
             .await
@@ -75,7 +105,7 @@ impl HttpTransport {
         &self,
         path: &str,
         body: String,
-        outer_deadline: Option<tokio::time::Instant>,
+        outer_deadline: Option<Instant>,
         operation: &crate::execution::OperationContext,
     ) -> Result<HttpResponse, HostError> {
         self.send_json_inner(path, body, outer_deadline, Some(operation), None)
@@ -86,7 +116,7 @@ impl HttpTransport {
         &self,
         path: &str,
         mut body: serde_json::Value,
-        deadline: Option<tokio::time::Instant>,
+        deadline: Option<Instant>,
         operation: Option<&crate::execution::OperationContext>,
         protocol: crate::model::stream::StreamProtocol,
         request: &crate::ModelRequest,
@@ -115,7 +145,7 @@ impl HttpTransport {
         &self,
         path: &str,
         body: String,
-        outer_deadline: Option<tokio::time::Instant>,
+        outer_deadline: Option<Instant>,
         operation: Option<&crate::execution::OperationContext>,
         mut stream: Option<&mut StreamRequest<'_>>,
     ) -> Result<HttpResponse, HostError> {
@@ -182,16 +212,8 @@ impl HttpTransport {
                     }
                     last_error = Some(error);
                     if attempt + 1 < self.retry.attempts {
-                        match operation {
-                            Some(operation) => tokio::select! {
-                                _ = operation.signal().cancelled() => return Err(cancelled_request()),
-                                result = sleep_before_deadline(self.retry.delay, deadline, self.timeout) => result?,
-                            },
-                            None => {
-                                sleep_before_deadline(self.retry.delay, deadline, self.timeout)
-                                    .await?
-                            }
-                        }
+                        self.wait_for(tokio::time::sleep(self.retry.delay), deadline, operation)
+                            .await?;
                     }
                 }
             }
@@ -206,7 +228,18 @@ impl HttpTransport {
     }
 
     pub async fn send_once(&self, request: HttpRequest) -> Result<HttpResponse, HostError> {
-        let deadline = self.effective_deadline(None);
+        self.send_once_with_timeout(request, None).await
+    }
+
+    /// Apply a per-call time limit without extending any transport deadline.
+    /// A missing limit leaves the transport's own policy in effect.
+    pub async fn send_once_with_timeout(
+        &self,
+        request: HttpRequest,
+        timeout: Option<Duration>,
+    ) -> Result<HttpResponse, HostError> {
+        let outer_deadline = timeout.and_then(|duration| Instant::now().checked_add(duration));
+        let deadline = self.effective_deadline(outer_deadline);
         self.send_once_before(request, deadline, None, None, None)
             .await
     }
@@ -214,7 +247,7 @@ impl HttpTransport {
     async fn send_once_before(
         &self,
         request: HttpRequest,
-        deadline: tokio::time::Instant,
+        deadline: Option<Instant>,
         context: Option<&crate::execution::OperationContext>,
         timing: Option<&HttpAttempt<'_>>,
         stream: Option<&mut StreamRequest<'_>>,
@@ -274,7 +307,7 @@ impl HttpTransport {
         url: reqwest::Url,
         headers: Vec<(String, String)>,
         body: Vec<u8>,
-        deadline: tokio::time::Instant,
+        deadline: Option<Instant>,
         context: Option<&crate::execution::OperationContext>,
         timing: Option<&HttpAttempt<'_>>,
         stream: Option<&mut StreamRequest<'_>>,
@@ -283,8 +316,14 @@ impl HttpTransport {
             context.signal().check()?;
         }
         let operation = async {
-            let remaining = remaining_until(deadline, self.timeout)?;
-            let connect_timeout = cmp::min(self.timeout.connect_timeout(), remaining);
+            let mut connect_timeout = self.timeout.connect_timeout();
+            if let Some(deadline) = deadline {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(self.request_deadline_exceeded());
+                }
+                connect_timeout = connect_timeout.min(remaining);
+            }
             let client = resolved_http_client(&self.authority, connect_timeout).await?;
             let mut builder = client.request(method, url).body(body);
             for (name, value) in headers.into_iter().chain(self.auth.headers()) {
@@ -369,18 +408,52 @@ impl HttpTransport {
         };
         // Reqwest's request/body future owns local transport I/O. Dropping it
         // stops the local wait, but does not assert remote rollback or completion.
-        tokio::select! {
-            _ = async { match context { Some(context) => { let _ = context.signal().cancelled().await; }, None => std::future::pending::<()>().await } } => Err(cancelled_request()),
-            result = tokio::time::timeout_at(deadline, operation) => result.map_err(|_| request_deadline_exceeded(self.timeout))?,
+        self.wait_for(operation, deadline, context).await?
+    }
+
+    async fn wait_for<T>(
+        &self,
+        operation: impl Future<Output = T>,
+        deadline: Option<Instant>,
+        context: Option<&crate::execution::OperationContext>,
+    ) -> Result<T, HostError> {
+        let wait = async {
+            match deadline {
+                Some(deadline) => tokio::time::timeout_at(deadline, operation)
+                    .await
+                    .map_err(|_| self.request_deadline_exceeded()),
+                None => Ok(operation.await),
+            }
+        };
+        match context {
+            Some(context) => tokio::select! {
+                _ = context.signal().cancelled() => Err(cancelled_request()),
+                result = wait => result,
+            },
+            None => wait.await,
         }
     }
 
-    fn effective_deadline(
-        &self,
-        outer_deadline: Option<tokio::time::Instant>,
-    ) -> tokio::time::Instant {
-        let configured = tokio::time::Instant::now() + self.timeout.request_deadline();
-        outer_deadline.map_or(configured, |outer| cmp::min(configured, outer))
+    fn effective_deadline(&self, outer_deadline: Option<Instant>) -> Option<Instant> {
+        self.request_timeout()
+            .and_then(|timeout| Instant::now().checked_add(timeout))
+            .into_iter()
+            .chain(outer_deadline)
+            .min()
+    }
+
+    fn request_deadline_exceeded(&self) -> HostError {
+        let error = HostError::new(
+            HostErrorCode::TimedOut,
+            "HTTP transport request deadline exceeded",
+        );
+        match self.request_timeout() {
+            Some(timeout) => error.with_detail(
+                "configured_request_deadline_ms",
+                timeout.as_millis().to_string(),
+            ),
+            None => error,
+        }
     }
 }
 
@@ -442,26 +515,6 @@ fn build_resolved_http_client(
         })
 }
 
-fn remaining_until(
-    deadline: tokio::time::Instant,
-    timeout: TransportTimeoutPolicy,
-) -> Result<Duration, HostError> {
-    deadline
-        .checked_duration_since(tokio::time::Instant::now())
-        .filter(|remaining| !remaining.is_zero())
-        .ok_or_else(|| request_deadline_exceeded(timeout))
-}
-
-async fn sleep_before_deadline(
-    delay: Duration,
-    deadline: tokio::time::Instant,
-    timeout: TransportTimeoutPolicy,
-) -> Result<(), HostError> {
-    tokio::time::timeout_at(deadline, tokio::time::sleep(delay))
-        .await
-        .map_err(|_| request_deadline_exceeded(timeout))
-}
-
 fn request_error(message: &'static str, error: reqwest::Error) -> HostError {
     let code = if error.is_timeout() {
         HostErrorCode::TimedOut
@@ -469,17 +522,6 @@ fn request_error(message: &'static str, error: reqwest::Error) -> HostError {
         HostErrorCode::ProviderUnavailable
     };
     HostError::new(code, message).with_detail("error", error.to_string())
-}
-
-fn request_deadline_exceeded(timeout: TransportTimeoutPolicy) -> HostError {
-    HostError::new(
-        HostErrorCode::TimedOut,
-        "HTTP transport request deadline exceeded",
-    )
-    .with_detail(
-        "configured_request_deadline_ms",
-        timeout.request_deadline().as_millis().to_string(),
-    )
 }
 
 fn response_headers(
@@ -526,4 +568,65 @@ fn parse_header_value(name: &str, value: &str) -> Result<HeaderValue, HostError>
         .with_detail("header", name)
         .with_detail("error", error.to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AnthropicProtocolAdapter, OpenAiProtocolAdapter};
+
+    #[test]
+    fn model_transports_use_the_callers_deadline_by_default() {
+        let openai = OpenAiProtocolAdapter::local_omlx().unwrap();
+        let anthropic = AnthropicProtocolAdapter::local_omlx().unwrap();
+        let outer = Instant::now() + Duration::from_secs(120);
+        for transport in [&openai.transport, &anthropic.transport] {
+            assert_eq!(transport.effective_deadline(None), None);
+            assert_eq!(transport.effective_deadline(Some(outer)), Some(outer));
+        }
+        let policy = TransportTimeoutPolicy::try_from_millis(100, 500).unwrap();
+        assert_eq!(
+            openai.with_timeout(policy).transport.request_timeout(),
+            Some(Duration::from_millis(500))
+        );
+    }
+
+    #[tokio::test]
+    async fn request_timeout_is_independent_of_connect_and_policy_limits() {
+        let transport =
+            HttpTransport::try_new("https://model.example", PrivateResolutionPolicy::PublicOnly)
+                .unwrap();
+        assert_eq!(transport.request_timeout(), Some(Duration::from_secs(30)));
+        assert!(
+            transport
+                .clone()
+                .try_with_connect_timeout_millis(99)
+                .is_err()
+        );
+        let transport = transport.try_with_connect_timeout_millis(60_000).unwrap();
+        assert_eq!(transport.timeout.connect_timeout(), Duration::from_secs(60));
+
+        let two_hours = Duration::from_secs(7_200);
+        let transport = transport.with_request_timeout(Some(two_hours));
+        let earliest = Instant::now() + two_hours;
+        assert!(transport.effective_deadline(None).unwrap() >= earliest);
+
+        let request = HttpRequest {
+            method: "POST".into(),
+            path: "/model".into(),
+            headers: vec![],
+            body: "{}".into(),
+        };
+        let error = transport
+            .send_once_with_timeout(request.clone(), Some(Duration::ZERO))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, HostErrorCode::TimedOut);
+        let error = transport
+            .with_request_timeout(Some(Duration::ZERO))
+            .send_once_with_timeout(request, Some(two_hours))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, HostErrorCode::TimedOut);
+    }
 }

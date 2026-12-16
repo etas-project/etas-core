@@ -15,6 +15,7 @@ async fn cancellation_closes_http_wait_without_retrying_unknown_remote_work() {
         PrivateResolutionPolicy::AllowPrivate,
     )
     .unwrap()
+    .with_request_timeout(None)
     .with_retry(RetryPolicy {
         attempts: 3,
         delay: Duration::from_millis(1),

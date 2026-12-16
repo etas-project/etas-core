@@ -19,11 +19,8 @@ impl TransportTimeoutPolicy {
         connect_timeout_millis: u64,
         request_deadline_millis: u64,
     ) -> Result<Self, HostError> {
-        validate_millis(
-            "connect timeout",
-            connect_timeout_millis,
-            Self::MAX_CONNECT_TIMEOUT_MILLIS,
-        )?;
+        let mut policy = Self::default();
+        policy.set_connect_timeout_millis(connect_timeout_millis)?;
         validate_millis(
             "request deadline",
             request_deadline_millis,
@@ -37,10 +34,14 @@ impl TransportTimeoutPolicy {
             .with_detail("connect_timeout_ms", connect_timeout_millis.to_string())
             .with_detail("request_deadline_ms", request_deadline_millis.to_string()));
         }
-        Ok(Self {
-            connect_timeout: Duration::from_millis(connect_timeout_millis),
-            request_deadline: Duration::from_millis(request_deadline_millis),
-        })
+        policy.request_deadline = Duration::from_millis(request_deadline_millis);
+        Ok(policy)
+    }
+
+    pub(super) fn set_connect_timeout_millis(&mut self, millis: u64) -> Result<(), HostError> {
+        validate_millis("connect timeout", millis, Self::MAX_CONNECT_TIMEOUT_MILLIS)?;
+        self.connect_timeout = Duration::from_millis(millis);
+        Ok(())
     }
 
     pub fn connect_timeout(self) -> Duration {
