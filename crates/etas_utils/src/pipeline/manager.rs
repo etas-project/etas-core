@@ -123,8 +123,8 @@ impl<C> PassManager<C> {
         self.current_unit = None;
 
         let control = self.run_steps(&mut pipeline.steps, context);
-        let stats = self.stats.clone();
-        let records = self.records.clone();
+        let stats = std::mem::take(&mut self.stats);
+        let records = std::mem::take(&mut self.records);
         match control {
             PassControl::Continue => PipelineRunResult::completed(stats, records),
             other => PipelineRunResult::stopped(other, stats, records),
@@ -141,8 +141,8 @@ impl<C> PassManager<C> {
         self.current_unit = None;
 
         let control = self.run_global_steps(&mut pipeline.steps, context);
-        let stats = self.stats.clone();
-        let records = self.records.clone();
+        let stats = std::mem::take(&mut self.stats);
+        let records = std::mem::take(&mut self.records);
         match control {
             PassControl::Continue => PipelineRunResult::completed(stats, records),
             other => PipelineRunResult::stopped(other, stats, records),
