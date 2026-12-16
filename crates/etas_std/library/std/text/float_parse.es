@@ -113,11 +113,11 @@ impl FloatLayout {
         if significant <= 19 {
             match self.fast_decimal(number, power) {
                 Some(bits) => { return Ok(sign + bits); },
-                None => { return self.from_decimal(BigNat.new(number), power).map((bits: u128) => sign + bits); },
+                None => { return self.from_decimal(BigNat::new(number), power).map((bits: u128) => sign + bits); },
             };
         }
         let retained = if significant < precision { significant } else { precision };
-        var exact = BigNat.new(0);
+        var exact = BigNat::new(0);
         var count: usize = 0;
         var chunk: u128 = 0;
         var scale: u128 = 1;
@@ -191,7 +191,7 @@ impl FloatLayout {
     flow from_decimal(self, significand: BigNat, exponent: i128) -> Result<u128, TextError> ![] {
         if significand.is_zero() { return Ok(0); }
         var numerator = significand;
-        var denominator = BigNat.new(1);
+        var denominator = BigNat::new(1);
         if exponent >= 0 {
             numerator = numerator.power_scale(10, usize { bits= exponent.bits });
         } else {

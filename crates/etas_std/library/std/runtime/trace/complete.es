@@ -1,6 +1,6 @@
 module std.runtime.trace;
 
-public let Logical: TraceLabel = TraceLabel { tree= TraceTree.Logical };
+public let Logical: TraceLabel = TraceLabel { tree= TraceTree::Logical };
 
 enum TraceTree {
     Logical,
@@ -11,5 +11,5 @@ enum TraceTree {
 public type TraceLabel = { private tree: TraceTree };
 
 public flow VirtualStages(stages: Array<TraceLabel>) -> TraceLabel ![] {
-    return TraceLabel { tree= TraceTree.Composite(stages) };
+    return TraceLabel { tree= TraceTree::Composite(stages) };
 }

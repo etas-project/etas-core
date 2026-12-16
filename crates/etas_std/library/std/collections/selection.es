@@ -7,7 +7,7 @@ impl BoundedSelection<T, K> {
         if count == 0 { return []; }
         let compare = self.compare;
         let highest = self.highest;
-        var retained: PriorityQueue<T, SelectionPriority<K>> = PriorityQueue.new((a: SelectionPriority<K>, b: SelectionPriority<K>) => {
+        var retained: PriorityQueue<T, SelectionPriority<K>> = PriorityQueue::new((a: SelectionPriority<K>, b: SelectionPriority<K>) => {
             let order = compare(a.key, b.key);
             if order != 0 {
                 if highest { return if order < 0 { 1 } else { -1 }; }
@@ -75,12 +75,12 @@ impl PartitionSelection<T> {
 }
 public flow select_nth<T ~ Order, I ~ Index>(values: Array<T>, index: I) -> (Array<T>, T) ![Error<std.runtime.error.IndexError>] {
     let ordinal = match index.to_usize() { Some(value) => value, None => usize.maximum() };
-    if ordinal >= values.length { perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= ordinal, length= values.length }); }
+    if ordinal >= values.length { perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= ordinal, length= values.length }); }
     return PartitionSelection { compare= (a: T, b: T) => a.compare(b) }.select(values, ordinal);
 }
 public flow select_nth_by<T, I ~ Index>(values: Array<T>, index: I, compare: (T, T) -> i32 ![]) -> (Array<T>, T) ![Error<std.runtime.error.IndexError>] {
     let ordinal = match index.to_usize() { Some(value) => value, None => usize.maximum() };
-    if ordinal >= values.length { perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= ordinal, length= values.length }); }
+    if ordinal >= values.length { perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= ordinal, length= values.length }); }
     return PartitionSelection { compare= compare }.select(values, ordinal);
 }
 

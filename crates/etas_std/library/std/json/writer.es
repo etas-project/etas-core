@@ -31,7 +31,7 @@ impl JsonWriter {
 
     flow number(self, value: f64) -> string ![Error<JsonError>] {
         if value.bits % 9223372036854775808 >= 9218868437227405312 {
-            perform Error.raise<JsonError>(JsonError.InvalidJson("number is not finite"));
+            perform Error::raise<JsonError>(JsonError::InvalidJson("number is not finite"));
         }
         let fixed = std.text.from_f64(value);
         var digits = "";
@@ -68,11 +68,11 @@ impl JsonWriter {
 
     flow value(self, value: JsonValue) -> string ![Error<JsonError>] {
         return match value {
-            JsonValue.Null => "null",
-            JsonValue.Bool(value) => if value { "true" } else { "false" },
-            JsonValue.String(value) => self.quote(value),
-            JsonValue.Number(value) => self.number(value),
-            JsonValue.Array(values) => {
+            JsonValue::Null => "null",
+            JsonValue::Bool(value) => if value { "true" } else { "false" },
+            JsonValue::String(value) => self.quote(value),
+            JsonValue::Number(value) => self.number(value),
+            JsonValue::Array(values) => {
                 var text = "[";
                 var separator = "";
                 for value in values {
@@ -81,7 +81,7 @@ impl JsonWriter {
                 }
                 text + "]"
             },
-            JsonValue.Object(values) => {
+            JsonValue::Object(values) => {
                 let count = values.len();
                 if count == 0 { return "{}"; }
                 let short = count <= 8;

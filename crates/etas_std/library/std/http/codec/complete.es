@@ -1,22 +1,22 @@
 module std.http.codec;
 
-public import std.http.codec.HttpCodecFailureKind.ConflictingContentLength;
-public import std.http.codec.HttpCodecFailureKind.ConflictingMessageFraming;
-public import std.http.codec.HttpCodecFailureKind.ForbiddenResponseBody;
-public import std.http.codec.HttpCodecFailureKind.InvalidChunkExtension;
-public import std.http.codec.HttpCodecFailureKind.InvalidChunkSize;
-public import std.http.codec.HttpCodecFailureKind.InvalidChunkTerminator;
-public import std.http.codec.HttpCodecFailureKind.InvalidContentLength;
-public import std.http.codec.HttpCodecFailureKind.InvalidHeader;
-public import std.http.codec.HttpCodecFailureKind.InvalidLineEnding;
-public import std.http.codec.HttpCodecFailureKind.InvalidStatusCode;
-public import std.http.codec.HttpCodecFailureKind.InvalidStatusLine;
-public import std.http.codec.HttpCodecFailureKind.InvalidTrailer;
-public import std.http.codec.HttpCodecFailureKind.LimitExceeded;
-public import std.http.codec.HttpCodecError.MalformedMessage;
-public import std.http.codec.HttpCodecFailureKind.UnexpectedEof;
-public import std.http.codec.HttpCodecFailureKind.UnsupportedHttpVersion;
-public import std.http.codec.HttpCodecFailureKind.UnsupportedTransferEncoding;
+public import std.http.codec.HttpCodecFailureKind::ConflictingContentLength;
+public import std.http.codec.HttpCodecFailureKind::ConflictingMessageFraming;
+public import std.http.codec.HttpCodecFailureKind::ForbiddenResponseBody;
+public import std.http.codec.HttpCodecFailureKind::InvalidChunkExtension;
+public import std.http.codec.HttpCodecFailureKind::InvalidChunkSize;
+public import std.http.codec.HttpCodecFailureKind::InvalidChunkTerminator;
+public import std.http.codec.HttpCodecFailureKind::InvalidContentLength;
+public import std.http.codec.HttpCodecFailureKind::InvalidHeader;
+public import std.http.codec.HttpCodecFailureKind::InvalidLineEnding;
+public import std.http.codec.HttpCodecFailureKind::InvalidStatusCode;
+public import std.http.codec.HttpCodecFailureKind::InvalidStatusLine;
+public import std.http.codec.HttpCodecFailureKind::InvalidTrailer;
+public import std.http.codec.HttpCodecFailureKind::LimitExceeded;
+public import std.http.codec.HttpCodecError::MalformedMessage;
+public import std.http.codec.HttpCodecFailureKind::UnexpectedEof;
+public import std.http.codec.HttpCodecFailureKind::UnsupportedHttpVersion;
+public import std.http.codec.HttpCodecFailureKind::UnsupportedTransferEncoding;
 public import std.http.codec.HttpDecodeStep.{NeedMore, Complete, Malformed};
 // HTTP codec support type.
 public enum HttpCodecError {

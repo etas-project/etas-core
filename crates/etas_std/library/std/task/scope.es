@@ -17,9 +17,9 @@ impl Scope {
     // Combinators copy the active source policy into their fresh owned scope.
     // The fallback is an ordinary source value, used outside any active run.
     flow inherit<T, effect E>(body: (Scheduler) -> T ![E]) -> T ![E] {
-        return Scope.enter(std.task.scheduler.DefaultScheduler, (scheduler: Scheduler) => {
+        return Scope::enter(std.task.scheduler.DefaultScheduler, (scheduler: Scheduler) => {
             let adapter = std.task.scheduler.handlers(scheduler);
-            let channels: ![ChannelOps => []] = Channel.handlers(scheduler);
+            let channels: ![ChannelOps => []] = Channel::handlers(scheduler);
             return handle {
                 handle { body(scheduler) } with adapter
             } with channels;

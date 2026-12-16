@@ -60,7 +60,7 @@ impl Map<K ~ Hash, V ~ Hash> ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
         var combined: u128 = 0;
         for (key, value) in self {
-            let key_state = key.hash(Hasher.new());
+            let key_state = key.hash(Hasher::new());
             let digest = value.hash(key_state).finish();
             combined = (combined + digest.bits) % 18446744073709551616;
         }
@@ -73,7 +73,7 @@ impl Set<T ~ Hash> ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
         var combined: u128 = 0;
         for value in self {
-            combined = (combined + value.hash(Hasher.new()).finish().bits) % 18446744073709551616;
+            combined = (combined + value.hash(Hasher::new()).finish().bits) % 18446744073709551616;
         }
         let framed = self.len().hash(state.write("std.collections.Set".utf8));
         return u64 { bits= combined }.hash(framed);
@@ -90,7 +90,7 @@ impl BitSet ~ Hash {
 impl OverflowPolicy ~ Eq {}
 impl OverflowPolicy ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
-        let tag: u8 = match self { OverflowPolicy.Reject => 0, OverflowPolicy.DropFront => 1, OverflowPolicy.DropBack => 2 };
+        let tag: u8 = match self { OverflowPolicy::Reject => 0, OverflowPolicy::DropFront => 1, OverflowPolicy::DropBack => 2 };
         return tag.hash(state);
     }
 }

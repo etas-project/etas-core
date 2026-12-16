@@ -54,19 +54,19 @@ public flow max_value<I ~ Integer>() -> I ![] {
     return if all < (I { bits= 0 }) { I { bits= all.bits / 2 } } else { all };
 }
 public flow bit_width<I ~ Integer>() -> u32 ![] {
-    return IntegerEncoding.of((I { bits= 0 })).width();
+    return IntegerEncoding::of((I { bits= 0 })).width();
 }
 public flow checked_add<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> ![] {
     let zero = (I { bits= 0 });
     if (b > zero && a > max_value<I>() - b) || (b < zero && a < min_value<I>() - b) {
-        return Err(ArithmeticError.Overflow);
+        return Err(ArithmeticError::Overflow);
     }
     return Ok(a + b);
 }
 public flow checked_sub<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> ![] {
     let zero = (I { bits= 0 });
     if (b > zero && a < min_value<I>() + b) || (b < zero && a > max_value<I>() + b) {
-        return Err(ArithmeticError.Overflow);
+        return Err(ArithmeticError::Overflow);
     }
     return Ok(a - b);
 }
@@ -75,30 +75,30 @@ public flow checked_mul<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> !
     if a == zero || b == zero { return Ok(zero); }
     if a > zero {
         if b > zero {
-            if a > max_value<I>() / b { return Err(ArithmeticError.Overflow); }
+            if a > max_value<I>() / b { return Err(ArithmeticError::Overflow); }
         } else {
-            if b < min_value<I>() / a { return Err(ArithmeticError.Overflow); }
+            if b < min_value<I>() / a { return Err(ArithmeticError::Overflow); }
         }
     } else {
         if b > zero {
-            if a < min_value<I>() / b { return Err(ArithmeticError.Overflow); }
+            if a < min_value<I>() / b { return Err(ArithmeticError::Overflow); }
         } else {
-            if a < max_value<I>() / b { return Err(ArithmeticError.Overflow); }
+            if a < max_value<I>() / b { return Err(ArithmeticError::Overflow); }
         }
     }
     return Ok(a * b);
 }
 public flow checked_div<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> ![] {
     let zero = (I { bits= 0 });
-    if b == zero { return Err(ArithmeticError.DivisionByZero); }
+    if b == zero { return Err(ArithmeticError::DivisionByZero); }
     if b < zero && a == min_value<I>() && b == (I { bits= 340282366920938463463374607431768211455 }) {
-        return Err(ArithmeticError.Overflow);
+        return Err(ArithmeticError::Overflow);
     }
     return Ok(a / b);
 }
 public flow checked_rem<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> ![] {
     let zero = (I { bits= 0 });
-    if b == zero { return Err(ArithmeticError.DivisionByZero); }
+    if b == zero { return Err(ArithmeticError::DivisionByZero); }
     if b < zero && a == min_value<I>() && b == (I { bits= 340282366920938463463374607431768211455 }) {
         return Ok(zero);
     }
@@ -107,7 +107,7 @@ public flow checked_rem<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> !
 public flow checked_abs<I ~ Integer>(value: I) -> Result<I, ArithmeticError> ![] {
     let zero = (I { bits= 0 });
     if value >= zero { return Ok(value); }
-    if value == min_value<I>() { return Err(ArithmeticError.Overflow); }
+    if value == min_value<I>() { return Err(ArithmeticError::Overflow); }
     return Ok(zero - value);
 }
 public flow checked_pow<I ~ Integer>(base: I, exponent: u32) -> Result<I, ArithmeticError> ![] {
@@ -143,13 +143,13 @@ public flow rem_euclid<I ~ Integer>(a: I, b: I) -> Result<I, ArithmeticError> ![
     return Ok(remainder);
 }
 public flow wrapping_add<I ~ Integer>(a: I, b: I) -> I ![] {
-    return I { bits= IntegerEncoding.of(a).added(b.bits).bits };
+    return I { bits= IntegerEncoding::of(a).added(b.bits).bits };
 }
 public flow wrapping_sub<I ~ Integer>(a: I, b: I) -> I ![] {
-    return I { bits= IntegerEncoding.of(a).subtracted(b.bits).bits };
+    return I { bits= IntegerEncoding::of(a).subtracted(b.bits).bits };
 }
 public flow wrapping_mul<I ~ Integer>(a: I, b: I) -> I ![] {
-    return I { bits= IntegerEncoding.of(a).multiplied(b.bits).bits };
+    return I { bits= IntegerEncoding::of(a).multiplied(b.bits).bits };
 }
 public flow saturating_add<I ~ Integer>(a: I, b: I) -> I ![] {
     return match checked_add(a, b) {
@@ -170,8 +170,8 @@ public flow saturating_mul<I ~ Integer>(a: I, b: I) -> I ![] {
     };
 }
 public flow checked_shl<I ~ Integer>(value: I, count: u32) -> Result<I, ArithmeticError> ![] {
-    var encoding = IntegerEncoding.of(value);
-    if count >= encoding.width() { return Err(ArithmeticError.InvalidShift); }
+    var encoding = IntegerEncoding::of(value);
+    if count >= encoding.width() { return Err(ArithmeticError::InvalidShift); }
     var remaining = count;
     while remaining > 0 {
         encoding = encoding.added(encoding.bits);
@@ -180,8 +180,8 @@ public flow checked_shl<I ~ Integer>(value: I, count: u32) -> Result<I, Arithmet
     return Ok(I { bits= encoding.bits });
 }
 public flow checked_shr<I ~ Integer>(value: I, count: u32) -> Result<I, ArithmeticError> ![] {
-    let encoding = IntegerEncoding.of(value);
-    if count >= encoding.width() { return Err(ArithmeticError.InvalidShift); }
+    let encoding = IntegerEncoding::of(value);
+    if count >= encoding.width() { return Err(ArithmeticError::InvalidShift); }
     let extension = if value < (I { bits= 0 }) { encoding.maximum / 2 + 1 } else { 0 };
     var bits = encoding.bits;
     var remaining = count;
@@ -192,7 +192,7 @@ public flow checked_shr<I ~ Integer>(value: I, count: u32) -> Result<I, Arithmet
     return Ok(I { bits= bits });
 }
 public flow rotate_left<I ~ Integer>(value: I, count: u32) -> I ![] {
-    var encoding = IntegerEncoding.of(value);
+    var encoding = IntegerEncoding::of(value);
     let high = encoding.maximum / 2 + 1;
     var remaining = count % encoding.width();
     while remaining > 0 {
@@ -203,7 +203,7 @@ public flow rotate_left<I ~ Integer>(value: I, count: u32) -> I ![] {
     return I { bits= encoding.bits };
 }
 public flow rotate_right<I ~ Integer>(value: I, count: u32) -> I ![] {
-    let encoding = IntegerEncoding.of(value);
+    let encoding = IntegerEncoding::of(value);
     let high = encoding.maximum / 2 + 1;
     var bits = encoding.bits;
     var remaining = count % encoding.width();
@@ -224,7 +224,7 @@ public flow count_ones<I ~ Integer>(value: I) -> u32 ![] {
     return count;
 }
 public flow leading_zeros<I ~ Integer>(value: I) -> u32 ![] {
-    let encoding = IntegerEncoding.of(value);
+    let encoding = IntegerEncoding::of(value);
     var high = encoding.maximum / 2 + 1;
     var count: u32 = 0;
     while high > 0 && encoding.bits < high {
@@ -234,7 +234,7 @@ public flow leading_zeros<I ~ Integer>(value: I) -> u32 ![] {
     return count;
 }
 public flow trailing_zeros<I ~ Integer>(value: I) -> u32 ![] {
-    let encoding = IntegerEncoding.of(value);
+    let encoding = IntegerEncoding::of(value);
     if encoding.bits == 0 { return encoding.width(); }
     var bits = encoding.bits;
     var count: u32 = 0;
@@ -246,7 +246,7 @@ public flow trailing_zeros<I ~ Integer>(value: I) -> u32 ![] {
 }
 public flow clamp<T ~ Number>(value: T, lower: T, upper: T) -> Result<T, MathError> ![] {
     if !(value <= value) || !(lower <= lower) || !(upper <= upper) || lower > upper {
-        return Err(MathError.InvalidBounds);
+        return Err(MathError::InvalidBounds);
     }
     if value < lower { return Ok(lower); }
     if value > upper { return Ok(upper); }

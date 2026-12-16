@@ -19,7 +19,7 @@ type FenceReader = { private text: string, private position: usize, private max_
 
 impl FenceReader {
     flow fail(self) -> never ![Error<StorageError>] {
-        perform Error.raise<StorageError>(StorageError { code= "invalid_request", message= "invalid session history fence", operation= None });
+        perform Error::raise<StorageError>(StorageError { code= "invalid_request", message= "invalid session history fence", operation= None });
     }
 
     flow whitespace(var self) -> unit ![] {
@@ -51,7 +51,7 @@ impl FenceReader {
             } else if byte == 34 {
                 let token = std.text.get_byte_slice(self.text, [start, self.position)).unwrap();
                 return match std.json.parse(token) {
-                    Ok(JsonValue.String(value)) => value,
+                    Ok(JsonValue::String(value)) => value,
                     _ => self.fail(),
                 };
             }
@@ -67,23 +67,23 @@ impl FenceReader {
 
     flow value(var self, depth: usize) -> FenceValue ![Error<StorageError>] {
         if depth > self.max_depth {
-            perform Error.raise<StorageError>(StorageError { code= "limit_exceeded", message= "session history fence exceeds depth limit", operation= None });
+            perform Error::raise<StorageError>(StorageError { code= "limit_exceeded", message= "session history fence exceeds depth limit", operation= None });
         }
         self.whitespace();
         return match self.peek() {
-            Some(34) => FenceValue.String(self.quoted()),
-            Some(110) => { self.literal("null"); FenceValue.Null },
-            Some(116) => { self.literal("true"); FenceValue.Bool(true) },
-            Some(102) => { self.literal("false"); FenceValue.Bool(false) },
+            Some(34) => FenceValue::String(self.quoted()),
+            Some(110) => { self.literal("null"); FenceValue::Null },
+            Some(116) => { self.literal("true"); FenceValue::Bool(true) },
+            Some(102) => { self.literal("false"); FenceValue::Bool(false) },
             Some(91) => {
                 self.position = self.position + 1;
                 self.whitespace();
                 var items: Array<FenceValue> = [];
-                if self.peek() == Some(93) { self.position = self.position + 1; return FenceValue.Array(items); }
+                if self.peek() == Some(93) { self.position = self.position + 1; return FenceValue::Array(items); }
                 while true {
                     items = items.push(self.value(depth + 1));
                     self.whitespace();
-                    if self.peek() == Some(93) { self.position = self.position + 1; return FenceValue.Array(items); }
+                    if self.peek() == Some(93) { self.position = self.position + 1; return FenceValue::Array(items); }
                     self.expect(44); self.whitespace();
                 }
                 self.fail()
@@ -92,14 +92,14 @@ impl FenceReader {
                 self.position = self.position + 1;
                 self.whitespace();
                 var fields: Map<string, FenceValue> = {};
-                if self.peek() == Some(125) { self.position = self.position + 1; return FenceValue.Object(fields); }
+                if self.peek() == Some(125) { self.position = self.position + 1; return FenceValue::Object(fields); }
                 while true {
                     let name = self.quoted();
                     if fields.contains_key(name) { self.fail(); }
                     self.whitespace(); self.expect(58);
                     fields = fields.insert(name, self.value(depth + 1));
                     self.whitespace();
-                    if self.peek() == Some(125) { self.position = self.position + 1; return FenceValue.Object(fields); }
+                    if self.peek() == Some(125) { self.position = self.position + 1; return FenceValue::Object(fields); }
                     self.expect(44); self.whitespace();
                 }
                 self.fail()
@@ -123,9 +123,9 @@ impl FenceReader {
                         if byte < 48 || byte > 57 { self.fail(); }
                     }
                 } else {
-                    match std.json.parse(token) { Ok(JsonValue.Number(_)) => {}, _ => self.fail(), };
+                    match std.json.parse(token) { Ok(JsonValue::Number(_)) => {}, _ => self.fail(), };
                 }
-                FenceValue.Number(token)
+                FenceValue::Number(token)
             },
             None => self.fail(),
         };
@@ -142,12 +142,12 @@ impl FenceValue {
     }
 
     flow invalid(self) -> never ![Error<StorageError>] {
-        perform Error.raise<StorageError>(StorageError { code= "invalid_request", message= "invalid session history fence", operation= None });
+        perform Error::raise<StorageError>(StorageError { code= "invalid_request", message= "invalid session history fence", operation= None });
     }
 
     flow object(self, required: Array<string>, optional: Array<string>) -> Map<string, FenceValue> ![Error<StorageError>] {
-        let fields = match self { FenceValue.Object(fields) => fields, _ => self.invalid(), };
-        var allowed: std.collections.OrderedSet<string> = std.collections.OrderedSet.new();
+        let fields = match self { FenceValue::Object(fields) => fields, _ => self.invalid(), };
+        var allowed: std.collections.OrderedSet<string> = std.collections.OrderedSet::new();
         for name in required {
             if !fields.contains_key(name) { self.invalid(); }
             allowed = allowed.insert(name);
@@ -158,22 +158,22 @@ impl FenceValue {
     }
 
     flow text(self) -> string ![Error<StorageError>] {
-        return match self { FenceValue.String(value) => value, _ => self.invalid(), };
+        return match self { FenceValue::String(value) => value, _ => self.invalid(), };
     }
 
     flow integer(self) -> i64 ![Error<StorageError>] {
-        let token = match self { FenceValue.Number(value) => value, _ => self.invalid(), };
+        let token = match self { FenceValue::Number(value) => value, _ => self.invalid(), };
         if token == "-0" { self.invalid(); }
         return match std.text.parse_i64(token) { Ok(value) => value, Err(_) => self.invalid(), };
     }
 
     flow unsigned(self) -> u64 ![Error<StorageError>] {
-        let token = match self { FenceValue.Number(value) => value, _ => self.invalid(), };
+        let token = match self { FenceValue::Number(value) => value, _ => self.invalid(), };
         return match std.text.parse_u64(token) { Ok(value) => value, Err(_) => self.invalid(), };
     }
 
     flow integer128(self) -> i128 ![Error<StorageError>] {
-        let token = match self { FenceValue.Number(value) => value, _ => self.invalid(), };
+        let token = match self { FenceValue::Number(value) => value, _ => self.invalid(), };
         return match std.text.parse_i128(token) { Ok(value) => value, Err(_) => self.invalid(), };
     }
 

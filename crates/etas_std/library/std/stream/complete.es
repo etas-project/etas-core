@@ -33,22 +33,22 @@ public alias Timeout = std.runtime.time.Duration;
 
 
 public flow close<S ~ ByteStream>(stream: S) -> unit ![Error<StreamError>] {
-    perform std.effects.Stream.close<S>(stream);
+    perform std.effects.Stream::close<S>(stream);
 }
 
 public flow flush<S ~ ByteStream>(stream: S, timeout: Option<Timeout> = None) -> unit ![Error<StreamError>] {
-    perform std.effects.Stream.flush<S>(stream, timeout);
+    perform std.effects.Stream::flush<S>(stream, timeout);
 }
 
 public flow read<S ~ ByteStream>(stream: S, max_bytes: usize, timeout: Option<Timeout> = None) -> StreamRead ![Error<StreamError>] {
-    return perform std.effects.Stream.read<S>(stream, max_bytes, timeout);
+    return perform std.effects.Stream::read<S>(stream, max_bytes, timeout);
 }
 
 type ReadDeadline = { private start: u128, private duration: Option<Timeout> };
 
 impl ReadDeadline {
     flow new(timeout: Option<Timeout>) -> ReadDeadline ![] {
-        let start = match timeout { Some(_) => StreamClock.now(), None => 0 };
+        let start = match timeout { Some(_) => StreamClock::now(), None => 0 };
         return ReadDeadline { start= start, duration= timeout };
     }
 
@@ -56,30 +56,30 @@ impl ReadDeadline {
         return match self.duration {
             None => None,
             Some(duration) => {
-                let elapsed = StreamClock.now() - self.start;
+                let elapsed = StreamClock::now() - self.start;
                 if elapsed >= duration.millis {
-                    perform Error.raise<StreamError>(StreamError.TimedOut);
+                    perform Error::raise<StreamError>(StreamError::TimedOut);
                 }
-                Some(std.runtime.time.Duration.from_millis(duration.millis - elapsed))
+                Some(std.runtime.time.Duration::from_millis(duration.millis - elapsed))
             },
         };
     }
 }
 
 public flow read_exact<S ~ ByteStream>(stream: S, count: usize, timeout: Option<Timeout> = None) -> bytes ![Error<StreamError>] {
-    let (input, owner) = ReadScope.enter(stream);
+    let (input, owner) = ReadScope::enter(stream);
     var body = bytes { data= [] };
     if count == 0 {
-        perform std.effects.Stream.read<S>(input, 0, timeout);
+        perform std.effects.Stream::read<S>(input, 0, timeout);
         return body;
     }
-    let deadline = ReadDeadline.new(timeout);
+    let deadline = ReadDeadline::new(timeout);
     while body.length < count {
         let remaining = count - body.length;
         let requested = if remaining > 8192 { 8192 } else { remaining };
-        match perform std.effects.Stream.read<S>(input, requested, deadline.remaining()) {
-            StreamRead.Eof => perform Error.raise<StreamError>(StreamError.UnexpectedEof),
-            StreamRead.Data(chunk) => { body = body + chunk; },
+        match perform std.effects.Stream::read<S>(input, requested, deadline.remaining()) {
+            StreamRead::Eof => perform Error::raise<StreamError>(StreamError::UnexpectedEof),
+            StreamRead::Data(chunk) => { body = body + chunk; },
         };
         deadline.remaining();
     }
@@ -87,21 +87,21 @@ public flow read_exact<S ~ ByteStream>(stream: S, count: usize, timeout: Option<
 }
 
 public flow read_until_limit<S ~ ByteStream>(stream: S, limit: ByteLimit, timeout: Option<Timeout> = None) -> bytes ![Error<StreamError>] {
-    let (input, owner) = ReadScope.enter(stream);
+    let (input, owner) = ReadScope::enter(stream);
     let maximum = limit.bytes;
-    let deadline = ReadDeadline.new(timeout);
+    let deadline = ReadDeadline::new(timeout);
     var body = bytes { data= [] };
     while true {
         let remaining_timeout = deadline.remaining();
         let remaining = maximum - body.length;
         // One extra byte distinguishes an exactly full stream from truncation.
         let requested = if remaining >= 8192 { 8192 } else { remaining + 1 };
-        let part = perform std.effects.Stream.read<S>(input, requested, remaining_timeout);
+        let part = perform std.effects.Stream::read<S>(input, requested, remaining_timeout);
         deadline.remaining();
         match part {
-            StreamRead.Eof => { return body; },
-            StreamRead.Data(chunk) => {
-                if chunk.length > remaining { perform Error.raise<StreamError>(StreamError.LimitExceeded); }
+            StreamRead::Eof => { return body; },
+            StreamRead::Data(chunk) => {
+                if chunk.length > remaining { perform Error::raise<StreamError>(StreamError::LimitExceeded); }
                 body = body + chunk;
             },
         };
@@ -109,5 +109,5 @@ public flow read_until_limit<S ~ ByteStream>(stream: S, limit: ByteLimit, timeou
 }
 
 public flow write_all<S ~ ByteStream>(stream: S, body: bytes, timeout: Option<Timeout> = None) -> unit ![Error<StreamError>] {
-    perform std.effects.Stream.write<S>(stream, body, timeout);
+    perform std.effects.Stream::write<S>(stream, body, timeout);
 }

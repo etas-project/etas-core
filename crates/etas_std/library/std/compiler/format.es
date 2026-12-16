@@ -94,44 +94,44 @@ impl BodyFormatter {
     flow token(var self, token: SyntaxToken, next: Option<SyntaxToken>) -> unit ![] {
         let kind = token.kind;
         let text = token.text;
-        if kind == SyntaxTokenKind.Punctuation && text == "{" {
+        if kind == SyntaxTokenKind::Punctuation && text == "{" {
             if self.previous.is_some() && !self.previous.is_punctuation("#") {
                 self.space();
             }
             self.write(text);
             self.indent = self.indent + 1;
             if !next.is_punctuation("}") { self.newline(); }
-        } else if kind == SyntaxTokenKind.Punctuation && text == "}" {
+        } else if kind == SyntaxTokenKind::Punctuation && text == "}" {
             if self.indent > 0 { self.indent = self.indent - 1; }
             if !self.previous.is_punctuation("{") { self.newline(); }
             self.write(text);
-        } else if kind == SyntaxTokenKind.Punctuation && text == ";" {
+        } else if kind == SyntaxTokenKind::Punctuation && text == ";" {
             var buffer = self.buffer;
             buffer.trim_spaces();
             self.buffer = buffer;
             self.write(text);
             if !next.is_eof() { self.newline(); }
-        } else if kind == SyntaxTokenKind.Punctuation && (text == "," || text == ":") {
+        } else if kind == SyntaxTokenKind::Punctuation && (text == "," || text == ":") {
             var buffer = self.buffer;
             buffer.trim_spaces();
             self.buffer = buffer;
             self.write(text);
             self.space();
-        } else if kind == SyntaxTokenKind.Punctuation &&
+        } else if kind == SyntaxTokenKind::Punctuation &&
             (text == "." || text == "::" || text == "?" || text == ")" || text == "]") {
             var buffer = self.buffer;
             buffer.trim_spaces();
             self.buffer = buffer;
             self.write(text);
-        } else if kind == SyntaxTokenKind.Punctuation && (text == "(" || text == "[") {
+        } else if kind == SyntaxTokenKind::Punctuation && (text == "(" || text == "[") {
             if self.previous.is_keyword("return") || self.previous.is_keyword("if") || self.previous.is_keyword("match") {
                 self.space();
             }
             self.write(text);
         } else {
             if self.previous.is_punctuation("}") &&
-                !(kind == SyntaxTokenKind.Keyword && (text == "else" || text == "with")) &&
-                (kind == SyntaxTokenKind.Identifier || kind == SyntaxTokenKind.Keyword) {
+                !(kind == SyntaxTokenKind::Keyword && (text == "else" || text == "with")) &&
+                (kind == SyntaxTokenKind::Identifier || kind == SyntaxTokenKind::Keyword) {
                 self.newline();
             }
             if self.previous.needs_space() { self.space(); }
@@ -145,21 +145,21 @@ impl Option<SyntaxToken> {
     flow is_punctuation(self, text: string) -> bool ![] {
         return match self {
             None => false,
-            Some(token) => token.kind == SyntaxTokenKind.Punctuation && token.text == text,
+            Some(token) => token.kind == SyntaxTokenKind::Punctuation && token.text == text,
         };
     }
 
     flow is_keyword(self, text: string) -> bool ![] {
         return match self {
             None => false,
-            Some(token) => token.kind == SyntaxTokenKind.Keyword && token.text == text,
+            Some(token) => token.kind == SyntaxTokenKind::Keyword && token.text == text,
         };
     }
 
     flow is_eof(self) -> bool ![] {
         return match self {
             None => false,
-            Some(token) => token.kind == SyntaxTokenKind.Eof,
+            Some(token) => token.kind == SyntaxTokenKind::Eof,
         };
     }
 
@@ -167,7 +167,7 @@ impl Option<SyntaxToken> {
         return match self {
             None => false,
             Some(token) => {
-                if token.kind != SyntaxTokenKind.Punctuation { return true; }
+                if token.kind != SyntaxTokenKind::Punctuation { return true; }
                 let text = token.text;
                 return text != "(" && text != "[" && text != "." && text != "::" &&
                     text != "^" && text != "!" && text != "#";

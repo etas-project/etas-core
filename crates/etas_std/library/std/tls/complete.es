@@ -14,8 +14,8 @@ public type TlsConfig = {
 
 public let DefaultTlsConfig = TlsConfig {
     timeout= None,
-    minimum= TlsVersion.V12,
-    trust= TlsTrust.Platform,
+    minimum= TlsVersion::V12,
+    trust= TlsTrust::Platform,
     alpn= [],
 };
 
@@ -25,7 +25,7 @@ type TlsConnection;
 public type TlsStream = { private connection: TlsConnection };
 
 public flow connect(stream: TcpStream, host: Host, config: TlsConfig = DefaultTlsConfig) -> TlsStream ![Error<TlsError>] {
-    return perform std.effects.Tls.handshake(stream, host, config);
+    return perform std.effects.Tls::handshake(stream, host, config);
 }
 
 impl TlsStream ~ std.stream.ByteStream {}

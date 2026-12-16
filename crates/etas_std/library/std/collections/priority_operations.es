@@ -3,7 +3,7 @@ module std.collections;
 impl PriorityQueue<T, P> {
     flow compacted(self) -> PriorityQueue<T, P> ![] {
         var slots: Array<Option<PriorityEntry<T, P>>> = [];
-        var remap: Array<usize> = Array.repeat(self.slots.length, 0);
+        var remap: Array<usize> = Array::repeat(self.slots.length, 0);
         var old_slot: usize = 0;
         for candidate in self.slots {
             match candidate {

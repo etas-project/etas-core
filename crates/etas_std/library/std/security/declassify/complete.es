@@ -32,14 +32,14 @@ public flow sanitize<T, U>(value: Untrusted<T>, strategy: SanitizationStrategy<T
     let transformed = (strategy.transform)(value.value);
     return match transformed {
         Ok(output) => Sanitized { value= output, evidence= strategy.evidence },
-        Err(error) => perform Error.raise<SecurityError>(error),
+        Err(error) => perform Error::raise<SecurityError>(error),
     };
 }
 
 public flow declassify<T, U>(value: Secret<T>, strategy: DeclassificationStrategy<T, U>, reason: string)
     -> Sanitized<U> ![std.effects.Secret, Error<SecurityError>] {
     if std.text.is_empty(std.text.trim(reason)) {
-        perform Error.raise<SecurityError>(SecurityError.InvalidReason);
+        perform Error::raise<SecurityError>(SecurityError::InvalidReason);
     }
-    return perform std.effects.Secret.declassify(value, strategy, reason);
+    return perform std.effects.Secret::declassify(value, strategy, reason);
 }

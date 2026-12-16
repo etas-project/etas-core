@@ -20,7 +20,7 @@ impl GraphemeData {
         var at: usize = 0;
         while at < input.length {
             let end = if input.length - at > 4096 { at + 4096 } else { input.length };
-            let (joined, next) = GraphemeData.fold_bytes(input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
+            let (joined, next) = GraphemeData::fold_bytes(input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
                 BOUNDARY_JOIN, at, end, state, 1)?.unwrap();
             if joined != 0 { return false; }
             state = next;
@@ -49,8 +49,8 @@ impl GraphemeData {
     flow scalar_pieces(input: bytes, at: usize) -> Iter<string> ![] {
         return Iter { next= () => {
             if at == input.length { return None; }
-            return match GraphemeData.scalar_piece(input, at)? {
-                Ok((piece, width)) => Some((piece, GraphemeData.scalar_pieces(input, at + width))),
+            return match GraphemeData::scalar_piece(input, at)? {
+                Ok((piece, width)) => Some((piece, GraphemeData::scalar_pieces(input, at + width))),
                 Err(_) => None,
             };
         } };
@@ -70,7 +70,7 @@ impl BoundaryCursor {
             while self.marks == 0 {
                 if self.offset == self.input.length { return self.offset; }
                 let end = if self.input.length - self.offset > 32 { self.offset + 32 } else { self.input.length };
-                let (mask, state) = GraphemeData.fold_bytes(self.input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
+                let (mask, state) = GraphemeData::fold_bytes(self.input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
                     BOUNDARY_BREAK, self.offset, end, self.state, 2)?.unwrap();
                 self.offset = end;
                 self.state = state;
@@ -101,11 +101,11 @@ type GraphemeInput = { private input: bytes };
 impl GraphemeInput {
     flow slice(self, start: usize, end: usize) -> string ![] {
         if start == end { return ""; }
-        let (first, stride) = GraphemeData.scalar_piece(self.input, start)?.unwrap();
+        let (first, stride) = GraphemeData::scalar_piece(self.input, start)?.unwrap();
         var part = first;
         var at = start + stride;
         while at < end {
-            let (piece, size) = GraphemeData.scalar_piece(self.input, at)?.unwrap();
+            let (piece, size) = GraphemeData::scalar_piece(self.input, at)?.unwrap();
             part = part + piece;
             at = at + size;
         }
@@ -114,7 +114,7 @@ impl GraphemeInput {
 }
 
 public flow grapheme_indices(value: string) -> Iter<(usize, string)> ![] {
-    let cursor = BoundaryCursor.new(value.utf8);
+    let cursor = BoundaryCursor::new(value.utf8);
     let input = GraphemeInput { input= value.utf8 };
     return cursor.ranges(0).map((range: (usize, usize)) => {
         let (start, end) = range;
@@ -125,11 +125,11 @@ public flow grapheme_indices(value: string) -> Iter<(usize, string)> ![] {
 
 public flow graphemes(value: string) -> Iter<string> ![] {
     let bytes = value.utf8;
-    if bytes.length <= 65536 && GraphemeData.scalar_only(bytes) {
-        return GraphemeData.scalar_pieces(bytes, 0);
+    if bytes.length <= 65536 && GraphemeData::scalar_only(bytes) {
+        return GraphemeData::scalar_pieces(bytes, 0);
     }
     let input = GraphemeInput { input= bytes };
-    return BoundaryCursor.new(bytes).ranges(0).map((range: (usize, usize)) => {
+    return BoundaryCursor::new(bytes).ranges(0).map((range: (usize, usize)) => {
         let (start, end) = range;
         return input.slice(start, end);
     });
@@ -142,7 +142,7 @@ public flow grapheme_count(value: string) -> usize ![] {
     var count: usize = 0;
     while at < input.length {
         let end = if input.length - at > 4096 { at + 4096 } else { input.length };
-        let (added, next) = GraphemeData.fold_bytes(input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
+        let (added, next) = GraphemeData::fold_bytes(input, BOUNDARY_HIGH, BOUNDARY_LOW, BOUNDARY_BASE,
             BOUNDARY_BREAK, at, end, state, 1)?.unwrap();
         count = count + added;
         state = next;
@@ -152,38 +152,38 @@ public flow grapheme_count(value: string) -> usize ![] {
 }
 
 public flow reverse_graphemes(value: string) -> string ![] {
-    let cursor = BoundaryCursor.new(value.utf8);
+    let cursor = BoundaryCursor::new(value.utf8);
     let input = GraphemeInput { input= value.utf8 };
     var parts: List<string> = [];
     for (start, end) in cursor.ranges(0) {
         parts = input.slice(start, end) :: parts;
     }
-    var output = std.text.TextBuilder.new();
+    var output = std.text.TextBuilder::new();
     for part in parts { output.append(part); }
     return output.build();
 }
 
 public flow grapheme_slice<I ~ std.core.Index>(value: string, range: Range<I>) -> string ![Error<std.text.TextError>] {
-    var start = match range.start::std.core.Index.to_usize() {
+    var start = match range.start::std.core.Index::to_usize() {
         Some(index) => index,
-        None => perform Error.raise<std.text.TextError>(std.text.InvalidRange),
+        None => perform Error::raise<std.text.TextError>(std.text.InvalidRange),
     };
-    var end = match range.end::std.core.Index.to_usize() {
+    var end = match range.end::std.core.Index::to_usize() {
         Some(index) => index,
-        None => perform Error.raise<std.text.TextError>(std.text.InvalidRange),
+        None => perform Error::raise<std.text.TextError>(std.text.InvalidRange),
     };
     let maximum = usize.maximum();
     if !range.include_start {
-        if start == maximum { perform Error.raise<std.text.TextError>(std.text.InvalidRange); }
+        if start == maximum { perform Error::raise<std.text.TextError>(std.text.InvalidRange); }
         start = start + 1;
     }
     if range.include_end {
-        if end == maximum { perform Error.raise<std.text.TextError>(std.text.InvalidRange); }
+        if end == maximum { perform Error::raise<std.text.TextError>(std.text.InvalidRange); }
         end = end + 1;
     }
-    if start > end { perform Error.raise<std.text.TextError>(std.text.InvalidRange); }
+    if start > end { perform Error::raise<std.text.TextError>(std.text.InvalidRange); }
     if end == 0 { return ""; }
-    let cursor = BoundaryCursor.new(value.utf8);
+    let cursor = BoundaryCursor::new(value.utf8);
     var ordinal: usize = 0;
     let input = GraphemeInput { input= value.utf8 };
     var selected: usize = 0;
@@ -192,5 +192,5 @@ public flow grapheme_slice<I ~ std.core.Index>(value: string, range: Range<I>) -
         ordinal = ordinal + 1;
         if ordinal == end { return input.slice(if start == end { finish_offset } else { selected }, finish_offset); }
     }
-    perform Error.raise<std.text.TextError>(std.text.InvalidRange);
+    perform Error::raise<std.text.TextError>(std.text.InvalidRange);
 }

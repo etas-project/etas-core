@@ -28,7 +28,7 @@ public type TraceId = string;
 
 impl Message<Source> {
     public flow cast<Target>(self) -> Option<Message<Target>> ![] {
-        return match PayloadRepresentation.convert<Source, Target>(self.content) {
+        return match PayloadRepresentation::convert<Source, Target>(self.content) {
             None => None,
             Some(value) => Some(Message {
                 body= value,
@@ -46,13 +46,13 @@ impl Message<Source> {
 
 impl Message<T> {
     public flow new(content: T) -> Message<T> ![] {
-        let context = MessageContext.capture();
+        let context = MessageContext::capture();
         let message = Message {
             body= content,
             content= content,
             id= MessageId("msg-" + std.text.from_u64(context.sequence)),
             from= None,
-            role= Role.User,
+            role= Role::User,
             session= context.session,
             created_at= context.created_at,
             provenance= Some(Provenance { trace_id= context.trace, source= Some("Message.new") }),
@@ -62,10 +62,10 @@ impl Message<T> {
     }
 
     public flow with_session(message: Message<T>, config: std.agent.session.SessionConfig) -> Message<T> ![] {
-        let session = perform std.effects.Session.resolve(config);
+        let session = perform std.effects.Session::resolve(config);
         var attached = message;
         attached.session = Some(session);
         // Append returns the backend-confirmed value, including deduplication.
-        return perform std.effects.Session.append(attached);
+        return perform std.effects.Session::append(attached);
     }
 }

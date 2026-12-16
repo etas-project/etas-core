@@ -11,7 +11,7 @@ impl PromptPart ~ PromptEncode {
 
 impl string ~ PromptEncode {
     public flow encode(self) -> PromptPart ![] {
-        let text = match stringify(JsonValue.String(self)) {
+        let text = match stringify(JsonValue::String(self)) {
             Ok(encoded) => encoded,
             Err(_) => std.core.abort("string prompt encoding failed"),
         };
@@ -146,7 +146,7 @@ impl Array<T ~ PromptEncode> ~ PromptEncode {
         var text = "[";
         var separator = "";
         for value in self {
-            let part = value::PromptEncode.encode();
+            let part = value::PromptEncode::encode();
             text = text + separator + part.text;
             separator = ",";
         }
@@ -159,7 +159,7 @@ impl List<T ~ PromptEncode> ~ PromptEncode {
         var text = "[";
         var separator = "";
         for value in self {
-            let part = value::PromptEncode.encode();
+            let part = value::PromptEncode::encode();
             text = text + separator + part.text;
             separator = ",";
         }
@@ -172,7 +172,7 @@ impl Set<T ~ PromptEncode> ~ PromptEncode {
         var text = "[";
         var separator = "";
         for value in self {
-            let part = value::PromptEncode.encode();
+            let part = value::PromptEncode::encode();
             text = text + separator + part.text;
             separator = ",";
         }
@@ -185,7 +185,7 @@ impl Slice<T ~ PromptEncode> ~ PromptEncode {
         var text = "[";
         var separator = "";
         for value in self {
-            let part = value::PromptEncode.encode();
+            let part = value::PromptEncode::encode();
             text = text + separator + part.text;
             separator = ",";
         }
@@ -210,8 +210,8 @@ impl Map<K ~ PromptEncode, V ~ PromptEncode> ~ PromptEncode {
         var text = "[";
         var separator = "";
         for (key, value) in self {
-            let encoded_key = key::PromptEncode.encode();
-            let encoded_value = value::PromptEncode.encode();
+            let encoded_key = key::PromptEncode::encode();
+            let encoded_value = value::PromptEncode::encode();
             text = text + separator + "[" + encoded_key.text + "," + encoded_value.text + "]";
             separator = ",";
         }
@@ -224,7 +224,7 @@ impl Option<T ~ PromptEncode> ~ PromptEncode {
         return match self {
             None => PromptPart { text= "{\"fields\":[],\"name\":\"None\"}" },
             Some(value) => {
-                let part = value::PromptEncode.encode();
+                let part = value::PromptEncode::encode();
                 PromptPart { text= "{\"fields\":[" + part.text + "],\"name\":\"Some\"}" }
             },
         };
@@ -243,28 +243,28 @@ impl JsonValue ~ PromptEncode {
 
 impl std.security.trust.Trusted<T ~ PromptEncode> ~ PromptEncode {
     public flow encode(self) -> PromptPart {
-        let part = self.value::PromptEncode.encode();
+        let part = self.value::PromptEncode::encode();
         return PromptPart { text= part.text };
     }
 }
 
 impl std.security.trust.Public<T ~ PromptEncode> ~ PromptEncode {
     public flow encode(self) -> PromptPart {
-        let part = self.value::PromptEncode.encode();
+        let part = self.value::PromptEncode::encode();
         return PromptPart { text= part.text };
     }
 }
 
 impl std.security.trust.Untrusted<T ~ PromptEncode> ~ PromptEncode {
     public flow encode(self) -> PromptPart {
-        let part = self.value::PromptEncode.encode();
+        let part = self.value::PromptEncode::encode();
         return PromptPart { text= part.text };
     }
 }
 
 impl std.security.trust.Sanitized<T ~ PromptEncode> ~ PromptEncode {
     public flow encode(self) -> PromptPart {
-        let part = self.value::PromptEncode.encode();
+        let part = self.value::PromptEncode::encode();
         return PromptPart { text= part.text };
     }
 }

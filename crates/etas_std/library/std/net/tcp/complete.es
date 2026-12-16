@@ -13,20 +13,20 @@ public let DefaultTcpOptions = TcpOptions { timeout= None, nodelay= true };
 
 impl Host {
     public flow parse(text: string) -> Result<Host, NetworkError> ![] {
-        if text == "" { return Err(Host.invalid()); }
+        if text == "" { return Err(Host::invalid()); }
         if std.text.starts_with(text, "[") {
-            if !std.text.ends_with(text, "]") { return Err(Host.invalid()); }
+            if !std.text.ends_with(text, "]") { return Err(Host::invalid()); }
             let inside = std.text.strip_suffix(std.text.strip_prefix(text, "[").unwrap(), "]").unwrap();
-            return match Host.ipv6(inside) {
+            return match Host::ipv6(inside) {
                 Some(value) => Ok(Host { host= value }),
-                None => Err(Host.invalid()),
+                None => Err(Host::invalid()),
             };
         }
         let address = text;
         if std.text.contains(address, ":") {
-            return match Host.ipv6(address) {
+            return match Host::ipv6(address) {
                 Some(value) => Ok(Host { host= value }),
-                None => Err(Host.invalid()),
+                None => Err(Host::invalid()),
             };
         }
         var numeric = true;
@@ -34,23 +34,23 @@ impl Host {
             if (byte < 48 || byte > 57) && byte != 46 { numeric = false; }
         }
         if numeric {
-            return match Host.ipv4(address) {
-                Some(octets) => Ok(Host { host= Host.ipv4_text(octets) }),
-                None => Err(Host.invalid()),
+            return match Host::ipv4(address) {
+                Some(octets) => Ok(Host { host= Host::ipv4_text(octets) }),
+                None => Err(Host::invalid()),
             };
         }
         let name = std.text.strip_suffix(address, ".").unwrap_or(address);
-        if name == "" || name.length > 253 { return Err(Host.invalid()); }
+        if name == "" || name.length > 253 { return Err(Host::invalid()); }
         for label in std.text.split(name, ".") {
             let bytes = label.utf8;
-            if bytes.length == 0 || bytes.length > 63 { return Err(Host.invalid()); }
+            if bytes.length == 0 || bytes.length > 63 { return Err(Host::invalid()); }
             if bytes.get(0).unwrap() == 45 || bytes.get(bytes.length - 1).unwrap() == 45 {
-                return Err(Host.invalid());
+                return Err(Host::invalid());
             }
             for byte in bytes {
                 if !((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) ||
                      (byte >= 48 && byte <= 57) || byte == 45) {
-                    return Err(Host.invalid());
+                    return Err(Host::invalid());
                 }
             }
         }
@@ -76,7 +76,7 @@ impl Host {
             var value: u16 = 0;
             for byte in bytes {
                 if byte < 48 || byte > 57 { return None; }
-                value = value * 10 + Host.digit(byte).unwrap();
+                value = value * 10 + Host::digit(byte).unwrap();
             }
             if value > 255 { return None; }
             octets = octets.push(value);
@@ -98,7 +98,7 @@ impl Host {
         for part in parts {
             if std.text.contains(part, ".") {
                 if !final || index + 1 != parts.length { return None; }
-                let octets = match Host.ipv4(part) { Some(value) => value, None => { return None; }, };
+                let octets = match Host::ipv4(part) { Some(value) => value, None => { return None; }, };
                 output = output.push(octets.get(0).unwrap() * 256 + octets.get(1).unwrap());
                 output = output.push(octets.get(2).unwrap() * 256 + octets.get(3).unwrap());
             } else {
@@ -106,7 +106,7 @@ impl Host {
                 if bytes.length == 0 || bytes.length > 4 { return None; }
                 var value: u16 = 0;
                 for byte in bytes {
-                    let digit = match Host.digit(byte) {
+                    let digit = match Host::digit(byte) {
                         Some(value) => value,
                         None => { return None; },
                     };
@@ -123,11 +123,11 @@ impl Host {
         let parts = std.text.split(text, "::");
         if parts.length > 2 { return None; }
         let compressed = parts.length == 2;
-        let left = match Host.words(parts.get(0).unwrap(), !compressed) {
+        let left = match Host::words(parts.get(0).unwrap(), !compressed) {
             Some(value) => value, None => { return None; },
         };
         let right = if compressed {
-            match Host.words(parts.get(1).unwrap(), true) { Some(value) => value, None => { return None; }, }
+            match Host::words(parts.get(1).unwrap(), true) { Some(value) => value, None => { return None; }, }
         } else { [] };
         let supplied = left.length + right.length;
         if supplied > 8 || (!compressed && supplied != 8) || (compressed && supplied == 8) {
@@ -145,7 +145,7 @@ impl Host {
            words.get(4).unwrap() == 0 && words.get(5).unwrap() == 65535 {
             let a = words.get(6).unwrap();
             let b = words.get(7).unwrap();
-            return Some("::ffff:" + Host.ipv4_text([a / 256, a % 256, b / 256, b % 256]));
+            return Some("::ffff:" + Host::ipv4_text([a / 256, a % 256, b / 256, b % 256]));
         }
         var best_start: usize = 0;
         var best_length: usize = 1;
@@ -168,7 +168,7 @@ impl Host {
                 index = index + best_length;
             } else {
                 if result != "" && !std.text.ends_with(result, ":") { result = result + ":"; }
-                result = result + Host.hex(words.get(index).unwrap());
+                result = result + Host::hex(words.get(index).unwrap());
                 index = index + 1;
             }
         }
@@ -234,7 +234,7 @@ type TcpConnection;
 public type TcpStream = { private connection: TcpConnection };
 
 public flow connect(host: Host, port: Port, options: TcpOptions = DefaultTcpOptions) -> TcpStream ![Error<NetworkError>] {
-    return perform std.effects.Net.tcp_connect(host, port, options);
+    return perform std.effects.Net::tcp_connect(host, port, options);
 }
 
 impl TcpStream ~ std.stream.ByteStream {}

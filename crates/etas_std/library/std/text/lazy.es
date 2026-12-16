@@ -45,7 +45,7 @@ impl LineCursor {
             }
             if self.start == input.length { return None; }
             let part = TextSpan { input= self.input, start= self.start, end= input.length }.materialize();
-            return Some((part, Iter.empty()));
+            return Some((part, Iter::empty()));
         } };
     }
 }
@@ -86,7 +86,7 @@ public flow find_all(text: string, pattern: string) -> Iter<(usize, usize)> ![] 
         let remaining = chars(text);
         return Iter { next= () => Some(((0, 0), BoundaryMatches { remaining= remaining, offset= 0 }.iter())) };
     }
-    let matcher = BytePattern.new(pattern);
+    let matcher = BytePattern::new(pattern);
     let input = text.utf8;
     return Iter { next= () => match matcher.find(input, 0) {
         None => None,
@@ -100,7 +100,7 @@ impl EmptySegments {
     flow iter(self) -> Iter<string> ![] {
         return Iter { next= () => match (self.remaining.next)() {
             Some((scalar, remaining)) => Some((from_char(scalar), EmptySegments { remaining= remaining }.iter())),
-            None => Some(("", Iter.empty())),
+            None => Some(("", Iter::empty())),
         } };
     }
 }
@@ -116,7 +116,7 @@ impl SplitCursor {
             },
             None => {
                 let part = TextSpan { input= self.input, start= self.start, end= self.input.length }.materialize();
-                Some((part, Iter.empty()))
+                Some((part, Iter::empty()))
             },
         } };
     }
@@ -127,7 +127,7 @@ public flow split_iter(text: string, separator: string) -> Iter<string> ![] {
         let remaining = chars(text);
         return Iter { next= () => Some(("", EmptySegments { remaining= remaining }.iter())) };
     }
-    return SplitCursor { input= text.utf8, matcher= BytePattern.new(separator), start= 0 }.iter();
+    return SplitCursor { input= text.utf8, matcher= BytePattern::new(separator), start= 0 }.iter();
 }
 
 type WhitespaceCursor = { private input: bytes, private remaining: Iter<char>, private offset: usize };
@@ -142,7 +142,7 @@ impl WhitespaceCursor {
                 match (remaining.next)() {
                     None => {
                         return match start {
-                            Some(begin) => Some((TextSpan { input= self.input, start= begin, end= offset }.materialize(), Iter.empty())),
+                            Some(begin) => Some((TextSpan { input= self.input, start= begin, end= offset }.materialize(), Iter::empty())),
                             None => None,
                         };
                     },

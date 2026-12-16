@@ -9,19 +9,19 @@ flow scalar_width(scalar: char) -> usize ![] {
 
 public flow find(text: string, pattern: string) -> Option<usize> ![] {
     if pattern.length == 0 { return Some(0); }
-    return match BytePattern.new(pattern).find(text.utf8, 0) {
+    return match BytePattern::new(pattern).find(text.utf8, 0) {
         Some((start, _)) => Some(start), None => None,
     };
 }
 public flow rfind(text: string, pattern: string) -> Option<usize> ![] {
     if pattern.length == 0 { return Some(text.length); }
-    return match BytePattern.new(pattern).last(text.utf8) {
+    return match BytePattern::new(pattern).last(text.utf8) {
         Some((start, _)) => Some(start), None => None,
     };
 }
 public flow count(text: string, pattern: string) -> usize ![] {
     if pattern.length == 0 { return char_count(text) + 1; }
-    let matcher = BytePattern.new(pattern);
+    let matcher = BytePattern::new(pattern);
     let input = text.utf8;
     var start: usize = 0;
     var total: usize = 0;
@@ -46,7 +46,7 @@ public flow ends_with(text: string, suffix: string) -> bool ![] {
 public flow contains(text: string, pattern: string) -> bool ![] {
     if pattern.length == 0 { return true; }
     if pattern.length > text.length { return false; }
-    return BytePattern.new(pattern).find(text.utf8, 0).is_some();
+    return BytePattern::new(pattern).find(text.utf8, 0).is_some();
 }
 public flow strip_prefix(text: string, prefix: string) -> Option<string> ![] {
     if prefix.length == 0 { return Some(text); }

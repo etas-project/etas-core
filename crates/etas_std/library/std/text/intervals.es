@@ -7,11 +7,11 @@ import std.core.Index;
 
 impl Range<I> {
     flow text_bounds(self) -> Result<(usize, usize), TextError> ![] {
-        var start = match self.start::Index.to_usize() {
+        var start = match self.start::Index::to_usize() {
             Some(value) => value,
             None => { return Err(InvalidRange); },
         };
-        var end = match self.end::Index.to_usize() {
+        var end = match self.end::Index::to_usize() {
             Some(value) => value,
             None => { return Err(InvalidRange); },
         };
@@ -44,12 +44,12 @@ impl TextSpan {
 public flow byte_slice<I ~ Index>(text: string, range: Range<I>) -> string ![Error<TextError>] {
     let (start, end) = match range.text_bounds() {
         Ok(value) => value,
-        Err(error) => perform Error.raise<TextError>(error),
+        Err(error) => perform Error::raise<TextError>(error),
     };
-    if end > text.length { perform Error.raise<TextError>(InvalidRange); }
+    if end > text.length { perform Error::raise<TextError>(InvalidRange); }
     let input = text.utf8;
-    if !BytePattern.boundary(input, start) || !BytePattern.boundary(input, end) {
-        perform Error.raise<TextError>(NotCharBoundary);
+    if !BytePattern::boundary(input, start) || !BytePattern::boundary(input, end) {
+        perform Error::raise<TextError>(NotCharBoundary);
     }
     return TextSpan { input= input, start= start, end= end }.materialize();
 }
@@ -57,7 +57,7 @@ public flow byte_slice<I ~ Index>(text: string, range: Range<I>) -> string ![Err
 public flow char_slice<I ~ Index>(text: string, range: Range<I>) -> string ![Error<TextError>] {
     let (start, end) = match range.text_bounds() {
         Ok(value) => value,
-        Err(error) => perform Error.raise<TextError>(error),
+        Err(error) => perform Error::raise<TextError>(error),
     };
     if end == 0 { return ""; }
     var ordinal: usize = 0;
@@ -70,7 +70,7 @@ public flow char_slice<I ~ Index>(text: string, range: Range<I>) -> string ![Err
         ordinal = ordinal + 1;
         if ordinal == end { return TextSpan { input= input, start= if start == end { offset } else { begin }, end= offset }.materialize(); }
     }
-    perform Error.raise<TextError>(InvalidRange);
+    perform Error::raise<TextError>(InvalidRange);
 }
 
 public flow get_byte_slice<I ~ Index>(text: string, range: Range<I>) -> Option<string> ![] {
@@ -91,16 +91,16 @@ public flow replace_range<I ~ Index>(text: string, range: Range<I>, replacement:
     -> string ![Error<TextError>] {
     let (start, end) = match range.text_bounds() {
         Ok(value) => value,
-        Err(error) => perform Error.raise<TextError>(error),
+        Err(error) => perform Error::raise<TextError>(error),
     };
-    if end > text.length { perform Error.raise<TextError>(InvalidRange); }
+    if end > text.length { perform Error::raise<TextError>(InvalidRange); }
     let input = text.utf8;
-    if !BytePattern.boundary(input, start) || !BytePattern.boundary(input, end) {
-        perform Error.raise<TextError>(NotCharBoundary);
+    if !BytePattern::boundary(input, start) || !BytePattern::boundary(input, end) {
+        perform Error::raise<TextError>(NotCharBoundary);
     }
     let remaining = text.length - (end - start);
     if replacement.length > usize.maximum() - remaining {
-        perform Error.raise<TextError>(LengthOverflow);
+        perform Error::raise<TextError>(LengthOverflow);
     }
     let before = TextSpan { input= input, start= 0, end= start }.materialize();
     let after = TextSpan { input= input, start= end, end= text.length }.materialize();

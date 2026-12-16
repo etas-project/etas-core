@@ -22,7 +22,7 @@ impl Array<T> {
     public flow at<I ~ Index>(self, index: I) -> T ![Error<std.runtime.error.IndexError>] {
         return match self.get(index) {
             Some(value) => value,
-            None => perform Error.raise<std.runtime.error.IndexError>(
+            None => perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError {
                     index= match index.to_usize() { Some(offset) => offset, None => usize.maximum() },
                     length= self.length,
@@ -39,7 +39,7 @@ impl Array<T> {
         if self.length == 0 { return (self, None); }
         let end = self.length - 1;
         let last = self.get(end);
-        return (ArrayStorage.truncate(self, end), last);
+        return (ArrayStorage::truncate(self, end), last);
     }
 
     public flow extend(self, appended: Array<T>) -> Array<T> ![] {
@@ -94,7 +94,7 @@ impl List<T> {
     public flow at<I ~ Index>(self, index: I) -> T ![Error<std.runtime.error.IndexError>] {
         return match self.get(index) {
             Some(value) => value,
-            None => perform Error.raise<std.runtime.error.IndexError>(
+            None => perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError {
                     index= match index.to_usize() { Some(offset) => offset, None => usize.maximum() },
                     length= self.len(),
@@ -167,7 +167,7 @@ impl Slice<T> {
     public flow at<I ~ Index>(self, index: I) -> T ![Error<std.runtime.error.IndexError>] {
         return match self.get(index) {
             Some(value) => value,
-            None => perform Error.raise<std.runtime.error.IndexError>(
+            None => perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError {
                     index= match index.to_usize() { Some(offset) => offset, None => usize.maximum() },
                     length= self.length,
@@ -241,7 +241,7 @@ impl Array<T> {
     public flow set<I ~ Index>(self, index: I, value: T) -> Array<T> ![Error<std.runtime.error.IndexError>] {
         let offset = match index.to_usize() { Some(offset) => offset, None => usize.maximum() };
         if offset >= self.length {
-            return perform Error.raise<std.runtime.error.IndexError>(
+            return perform Error::raise<std.runtime.error.IndexError>(
                 std.runtime.error.IndexError { index= offset, length= self.length },
             );
         }

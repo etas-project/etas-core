@@ -28,9 +28,9 @@ public flow join(parts: Array<string>, separator: string) -> string ![] {
 public flow repeat(text: string, count: usize) -> string ![Error<TextError>] {
     if text.length == 0 || count == 0 { return ""; }
     if count > usize.maximum() / text.length {
-        perform Error.raise<TextError>(TextError.NumericOverflow);
+        perform Error::raise<TextError>(TextError::NumericOverflow);
     }
-    var output = TextBuilder.new();
+    var output = TextBuilder::new();
     var index: usize = 0;
     while index < count {
         output.append(text);
@@ -42,7 +42,7 @@ public flow repeat(text: string, count: usize) -> string ![Error<TextError>] {
 public flow pad_start(text: string, width: usize, fill: char) -> string ![] {
     let current = char_count(text);
     if current >= width { return text; }
-    var output = TextBuilder.new();
+    var output = TextBuilder::new();
     var remaining = width - current;
     while remaining > 0 {
         output.append_char(fill);
@@ -55,7 +55,7 @@ public flow pad_start(text: string, width: usize, fill: char) -> string ![] {
 public flow pad_end(text: string, width: usize, fill: char) -> string ![] {
     let current = char_count(text);
     if current >= width { return text; }
-    var output = TextBuilder.new();
+    var output = TextBuilder::new();
     output.append(text);
     var remaining = width - current;
     while remaining > 0 {
@@ -70,7 +70,7 @@ public flow reverse_chars(text: string) -> string ![] {
     for scalar in chars(text) {
         reversed = scalar :: reversed;
     }
-    var output = TextBuilder.new();
+    var output = TextBuilder::new();
     for scalar in reversed {
         output.append_char(scalar);
     }

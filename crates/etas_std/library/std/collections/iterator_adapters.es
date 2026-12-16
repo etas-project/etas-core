@@ -2,27 +2,27 @@ module std.collections;
 
 impl Iter<T> {
     public flow once(value: T) -> Iter<T> ![] {
-        return Iter { next= () => Some((value, Iter.empty())) };
+        return Iter { next= () => Some((value, Iter::empty())) };
     }
     public flow repeat_n(value: T, count: usize) -> Iter<T> ![] {
         return Iter { next= () => {
             if count == 0 { return None; }
-            return Some((value, Iter.repeat_n(value, count - 1)));
+            return Some((value, Iter::repeat_n(value, count - 1)));
         } };
     }
     public flow init(count: usize, f: (usize) -> T ![]) -> Iter<T> ![] {
-        return Iter.init_from(0, count, f);
+        return Iter::init_from(0, count, f);
     }
     flow init_from(index: usize, count: usize, f: (usize) -> T ![]) -> Iter<T> ![] {
         return Iter { next= () => {
             if index == count { return None; }
-            return Some((f(index), Iter.init_from(index + 1, count, f)));
+            return Some((f(index), Iter::init_from(index + 1, count, f)));
         } };
     }
     public flow unfold<S>(state: S, step: (S) -> Option<(T, S)> ![]) -> Iter<T> ![] {
         return Iter { next= () => match step(state) {
             None => None,
-            Some((value, remaining)) => Some((value, Iter.unfold(remaining, step))),
+            Some((value, remaining)) => Some((value, Iter::unfold(remaining, step))),
         } };
     }
     public flow peek(self) -> Option<T> ![] {
@@ -152,7 +152,7 @@ impl Iter<T> {
         } };
     }
     public flow chunks(self, size: usize) -> Iter<Array<T>> ![Error<CollectionError>] {
-        if size == 0 { perform Error.raise<CollectionError>(CollectionError.InvalidChunkSize(size)); }
+        if size == 0 { perform Error::raise<CollectionError>(CollectionError::InvalidChunkSize(size)); }
         return self.chunk_cursor(size);
     }
     flow chunk_cursor(self, size: usize) -> Iter<Array<T>> ![] {
@@ -170,7 +170,7 @@ impl Iter<T> {
         } };
     }
     public flow windows(self, size: usize) -> Iter<Array<T>> ![Error<CollectionError>] {
-        if size == 0 { perform Error.raise<CollectionError>(CollectionError.InvalidWindowSize(size)); }
+        if size == 0 { perform Error::raise<CollectionError>(CollectionError::InvalidWindowSize(size)); }
         return Iter { next= () => {
             var cursor = self;
             var window: Array<T> = [];
@@ -199,7 +199,7 @@ impl Iter<T> {
         } };
     }
     public flow step_by(self, step: usize) -> Iter<T> ![Error<CollectionError>] {
-        if step == 0 { perform Error.raise<CollectionError>(CollectionError.InvalidStep(step)); }
+        if step == 0 { perform Error::raise<CollectionError>(CollectionError::InvalidStep(step)); }
         return self.stepped(step);
     }
     flow stepped(self, step: usize) -> Iter<T> ![] {

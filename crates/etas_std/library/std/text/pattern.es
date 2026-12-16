@@ -78,14 +78,14 @@ impl BytePattern {
 
 public flow find_from<I ~ std.core.Index>(text: string, pattern: string, index: I)
     -> Option<usize> ![Error<TextError>] {
-    let start = match index::std.core.Index.to_usize() {
+    let start = match index::std.core.Index::to_usize() {
         Some(value) => value,
-        None => perform Error.raise<TextError>(InvalidIndex),
+        None => perform Error::raise<TextError>(InvalidIndex),
     };
-    if start > text.length { perform Error.raise<TextError>(InvalidIndex); }
+    if start > text.length { perform Error::raise<TextError>(InvalidIndex); }
     let input = text.utf8;
-    if !BytePattern.boundary(input, start) { perform Error.raise<TextError>(NotCharBoundary); }
-    let matcher = BytePattern.new(pattern);
+    if !BytePattern::boundary(input, start) { perform Error::raise<TextError>(NotCharBoundary); }
+    let matcher = BytePattern::new(pattern);
     return match matcher.find(input, start) {
         Some((begin, _)) => Some(begin),
         None => None,

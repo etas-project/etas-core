@@ -9,6 +9,6 @@ import std.agent.{ToolRef, ToolCall, ToolResult};
 public flow reference<T>(tool: T) -> ToolRef ![];
 
 public flow invoke<C>(call: ToolCall<C>) -> ToolResult<C> ![] {
-    let result = perform std.effects.Tool.call<C>(call.tool, call.args, call.id);
+    let result = perform std.effects.Tool::call<C>(call.tool, call.args, call.id);
     return ToolResult { call_id= call.id, result= result };
 }

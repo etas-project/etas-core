@@ -2,13 +2,13 @@ module std.collections;
 
 impl OrderedSet<T> {
     flow merged(self, other: OrderedSet<T>, operation: BitOperation) -> OrderedSet<T> ![Error<CollectionError>] {
-        if !self.profile.matches(other.profile) { perform Error.raise<CollectionError>(CollectionError.IncompatibleComparator); }
+        if !self.profile.matches(other.profile) { perform Error::raise<CollectionError>(CollectionError::IncompatibleComparator); }
         var left = (self.iter().next)();
         var right = (other.iter().next)();
         var output: Array<(T, unit)> = [];
-        let keep_left = operation != BitOperation.Intersection;
-        let keep_right = operation == BitOperation.Union || operation == BitOperation.SymmetricDifference;
-        let keep_equal = operation == BitOperation.Union || operation == BitOperation.Intersection;
+        let keep_left = operation != BitOperation::Intersection;
+        let keep_right = operation == BitOperation::Union || operation == BitOperation::SymmetricDifference;
+        let keep_equal = operation == BitOperation::Union || operation == BitOperation::Intersection;
         while true {
             match (left, right) {
                 (None, None) => { break; },
@@ -35,22 +35,22 @@ impl OrderedSet<T> {
                 },
             };
         }
-        return OrderedSet { tree= OrderedTree.from_sorted(output, 0, output.length), compare= self.compare, profile= self.profile };
+        return OrderedSet { tree= OrderedTree::from_sorted(output, 0, output.length), compare= self.compare, profile= self.profile };
     }
     public flow union(self, other: OrderedSet<T>) -> OrderedSet<T> ![Error<CollectionError>] {
-        return self.merged(other, BitOperation.Union);
+        return self.merged(other, BitOperation::Union);
     }
     public flow intersection(self, other: OrderedSet<T>) -> OrderedSet<T> ![Error<CollectionError>] {
-        return self.merged(other, BitOperation.Intersection);
+        return self.merged(other, BitOperation::Intersection);
     }
     public flow difference(self, other: OrderedSet<T>) -> OrderedSet<T> ![Error<CollectionError>] {
-        return self.merged(other, BitOperation.Difference);
+        return self.merged(other, BitOperation::Difference);
     }
     public flow symmetric_difference(self, other: OrderedSet<T>) -> OrderedSet<T> ![Error<CollectionError>] {
-        return self.merged(other, BitOperation.SymmetricDifference);
+        return self.merged(other, BitOperation::SymmetricDifference);
     }
     public flow is_subset(self, other: OrderedSet<T>) -> bool ![Error<CollectionError>] {
-        if !self.profile.matches(other.profile) { perform Error.raise<CollectionError>(CollectionError.IncompatibleComparator); }
+        if !self.profile.matches(other.profile) { perform Error::raise<CollectionError>(CollectionError::IncompatibleComparator); }
         var left = (self.iter().next)();
         var right = (other.iter().next)();
         while true {
@@ -67,7 +67,7 @@ impl OrderedSet<T> {
         }
     }
     public flow is_disjoint(self, other: OrderedSet<T>) -> bool ![Error<CollectionError>] {
-        if !self.profile.matches(other.profile) { perform Error.raise<CollectionError>(CollectionError.IncompatibleComparator); }
+        if !self.profile.matches(other.profile) { perform Error::raise<CollectionError>(CollectionError::IncompatibleComparator); }
         var left = (self.iter().next)();
         var right = (other.iter().next)();
         while true {

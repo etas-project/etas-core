@@ -13,7 +13,7 @@ impl JsonReader {
             if byte < 128 || byte >= 192 { position = position + 1; }
             i = i + 1;
         }
-        perform Error.raise<JsonError>(JsonError.InvalidJson(
+        perform Error::raise<JsonError>(JsonError::InvalidJson(
             message + " at character " + std.text.from_usize(position)
         ));
     }
@@ -76,10 +76,10 @@ impl JsonReader {
     flow value(var self) -> JsonValue ![Error<JsonError>] {
         self.whitespace();
         return match self.peek() {
-            Some('n') => self.literal("null", JsonValue.Null),
-            Some('t') => self.literal("true", JsonValue.Bool(true)),
-            Some('f') => self.literal("false", JsonValue.Bool(false)),
-            Some('"') => JsonValue.String(self.string()),
+            Some('n') => self.literal("null", JsonValue::Null),
+            Some('t') => self.literal("true", JsonValue::Bool(true)),
+            Some('f') => self.literal("false", JsonValue::Bool(false)),
+            Some('"') => JsonValue::String(self.string()),
             Some('[') => self.array(),
             Some('{') => self.object(),
             Some('-') => self.number(),
@@ -180,13 +180,13 @@ impl JsonReader {
         var output: Array<JsonValue> = [];
         if self.peek() == Some(']') {
             self.advance_ascii();
-            return JsonValue.Array(output);
+            return JsonValue::Array(output);
         }
         while true {
             output = output.push(self.value());
             self.whitespace();
             match self.take() {
-                ']' => { return JsonValue.Array(output); },
+                ']' => { return JsonValue::Array(output); },
                 ',' => {},
                 _ => self.fail("expected comma or closing array bracket"),
             };
@@ -199,7 +199,7 @@ impl JsonReader {
         var output: Map<string, JsonValue> = {};
         if self.peek() == Some('}') {
             self.advance_ascii();
-            return JsonValue.Object(output);
+            return JsonValue::Object(output);
         }
         while true {
             self.whitespace();
@@ -210,7 +210,7 @@ impl JsonReader {
             output = output.insert(key, value);
             self.whitespace();
             match self.take() {
-                '}' => { return JsonValue.Object(output); },
+                '}' => { return JsonValue::Object(output); },
                 ',' => {},
                 _ => self.fail("expected comma or closing object brace"),
             };
@@ -254,6 +254,6 @@ impl JsonReader {
         if value.bits % 9223372036854775808 >= 9218868437227405312 {
             self.fail("JSON number is not finite");
         }
-        return JsonValue.Number(value);
+        return JsonValue::Number(value);
     }
 }

@@ -36,9 +36,9 @@ public type Continuation<T> = {
 // scope-local copy is distinct from the active execution handle.
 // The compiler checks the fresh owner lifetime; execution uses this source body.
 public flow run<T, effect E>(body: (SchedulerHandle) -> T ![E], implementation: ? ~ std.task.scheduler.Scheduler = DefaultScheduler) -> T ![E] {
-    return Scope.enter(implementation, (scheduler: Scheduler) => {
+    return Scope::enter(implementation, (scheduler: Scheduler) => {
         let adapter = std.task.scheduler.handlers(scheduler);
-        let channels: ![ChannelOps => []] = Channel.handlers(scheduler);
+        let channels: ![ChannelOps => []] = Channel::handlers(scheduler);
         return handle {
             handle { body(scheduler) } with adapter
         } with channels;
@@ -47,5 +47,5 @@ public flow run<T, effect E>(body: (SchedulerHandle) -> T ![E], implementation: 
 @std.role("std.task.start")
 public flow start<T, effect E>(body: () -> T ![E]) -> Task<T, ![E]> ![E];
 public flow await<T, effect E>(task: Task<T, ![E]>) -> T ![E] {
-    return perform Async.await(task);
+    return perform Async::await(task);
 }

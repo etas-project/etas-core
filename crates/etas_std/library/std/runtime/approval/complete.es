@@ -14,13 +14,13 @@ public enum ApprovalDecision {
 }
 
 public flow approve<T>(title: string, content: T, risk: Risk) -> bool ![std.effects.Approval] {
-    let decision = perform std.effects.Approval.request(ApprovalRequest {
+    let decision = perform std.effects.Approval::request(ApprovalRequest {
         title= title,
         content= content,
         risk= risk,
     });
     return match decision {
-        ApprovalDecision.Accepted => true,
-        ApprovalDecision.Rejected => false,
+        ApprovalDecision::Accepted => true,
+        ApprovalDecision::Rejected => false,
     };
 }

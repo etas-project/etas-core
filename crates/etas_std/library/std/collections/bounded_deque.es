@@ -7,17 +7,17 @@ public type BoundedDeque<T> = { private values: Deque<T>, private maximum: usize
 
 impl BoundedDeque<T> {
     public flow new(capacity: usize, overflow: OverflowPolicy = Reject) -> BoundedDeque<T> ![Error<CollectionError>] {
-        if capacity == 0 { perform Error.raise<CollectionError>(CollectionError.InvalidCapacity(capacity)); }
-        return BoundedDeque { values= Deque.new(), maximum= capacity, overflow= overflow };
+        if capacity == 0 { perform Error::raise<CollectionError>(CollectionError::InvalidCapacity(capacity)); }
+        return BoundedDeque { values= Deque::new(), maximum= capacity, overflow= overflow };
     }
     public flow push_front(self, value: T) -> (BoundedDeque<T>, Option<T>) ![Error<CollectionError>] {
         var values = self.values;
         var evicted: Option<T> = None;
         if values.len() == self.maximum {
             let removed = match self.overflow {
-                OverflowPolicy.Reject => perform Error.raise<CollectionError>(CollectionError.Full),
-                OverflowPolicy.DropFront => values.pop_front(),
-                OverflowPolicy.DropBack => values.pop_back(),
+                OverflowPolicy::Reject => perform Error::raise<CollectionError>(CollectionError::Full),
+                OverflowPolicy::DropFront => values.pop_front(),
+                OverflowPolicy::DropBack => values.pop_back(),
             };
             let (tail, old) = removed; values = tail; evicted = old;
         }
@@ -28,9 +28,9 @@ impl BoundedDeque<T> {
         var evicted: Option<T> = None;
         if values.len() == self.maximum {
             let removed = match self.overflow {
-                OverflowPolicy.Reject => perform Error.raise<CollectionError>(CollectionError.Full),
-                OverflowPolicy.DropFront => values.pop_front(),
-                OverflowPolicy.DropBack => values.pop_back(),
+                OverflowPolicy::Reject => perform Error::raise<CollectionError>(CollectionError::Full),
+                OverflowPolicy::DropFront => values.pop_front(),
+                OverflowPolicy::DropBack => values.pop_back(),
             };
             let (tail, old) = removed; values = tail; evicted = old;
         }
@@ -51,7 +51,7 @@ impl BoundedDeque<T> {
     public flow is_empty(self) -> bool ![] { return self.values.is_empty(); }
     public flow is_full(self) -> bool ![] { return self.values.len() == self.maximum; }
     public flow clear(self) -> BoundedDeque<T> ![] {
-        return BoundedDeque { values= Deque.new(), maximum= self.maximum, overflow= self.overflow };
+        return BoundedDeque { values= Deque::new(), maximum= self.maximum, overflow= self.overflow };
     }
 }
 impl BoundedDeque<T> ~ Iterable<T> {

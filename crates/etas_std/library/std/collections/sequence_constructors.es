@@ -37,7 +37,7 @@ impl Array<T> {
     public flow split_at<I ~ Index>(self, index: I) -> (Slice<T>, Slice<T>) ![Error<std.runtime.error.IndexError>] {
         let offset = match index.to_usize() { Some(value) => value, None => usize.maximum() };
         if offset > self.length {
-            perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= offset, length= self.length });
+            perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= offset, length= self.length });
         }
         return (Slice { source= self, start= 0, length= offset }, Slice { source= self, start= offset, length= self.length - offset });
     }
@@ -51,7 +51,7 @@ impl Array<T> {
     public flow insert<I ~ Index>(self, index: I, value: T) -> Array<T> ![Error<std.runtime.error.IndexError>] {
         let offset = match index.to_usize() { Some(value) => value, None => usize.maximum() };
         if offset > self.length {
-            perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= offset, length= self.length });
+            perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= offset, length= self.length });
         }
         var output: Array<T> = [];
         var current: usize = 0;

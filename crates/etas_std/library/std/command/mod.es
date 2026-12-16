@@ -5,5 +5,5 @@ public import std.host.sandbox.{SandboxProfile, DefaultCommandSandbox};
 
 // Review one immutable list of foreground commands for the current task scope.
 public flow review(commands: Array<Command>) -> bool ![std.effects.Approval] {
-    return perform std.effects.Approval.review_commands(commands);
+    return perform std.effects.Approval::review_commands(commands);
 }

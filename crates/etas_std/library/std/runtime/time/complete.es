@@ -19,31 +19,31 @@ impl Time {
 
     public flow checked_add(self, duration: Duration) -> Result<Time, TimeError> ![] {
         return match std.math.checked_add(self.order_key(), duration.millis) {
-            Ok(key) => Ok(Time.from_order_key(key)),
-            Err(_) => Err(TimeError.Overflow),
+            Ok(key) => Ok(Time::from_order_key(key)),
+            Err(_) => Err(TimeError::Overflow),
         };
     }
 
     public flow checked_sub(self, duration: Duration) -> Result<Time, TimeError> ![] {
         return match std.math.checked_sub(self.order_key(), duration.millis) {
-            Ok(key) => Ok(Time.from_order_key(key)),
-            Err(_) => Err(TimeError.Overflow),
+            Ok(key) => Ok(Time::from_order_key(key)),
+            Err(_) => Err(TimeError::Overflow),
         };
     }
 
     public flow since(self, earlier: Time) -> Result<Duration, TimeError> ![] {
-        if self.unix_millis < earlier.unix_millis { return Err(TimeError.InvalidOrder); }
+        if self.unix_millis < earlier.unix_millis { return Err(TimeError::InvalidOrder); }
         return Ok(Duration { millis= self.order_key() - earlier.order_key() });
     }
 }
 
 // Observe wall time through the caller's Handler or the runtime clock.
 public flow now() -> Time ![Error<TimeError>] {
-    return perform std.effects.Clock.now();
+    return perform std.effects.Clock::now();
 }
 
 // A zero duration completes locally; it does not promise a scheduler yield.
 public flow sleep(duration: Duration) -> unit ![Error<TimeError>] {
     if duration.millis == 0 { return (); }
-    perform std.effects.Clock.sleep(duration);
+    perform std.effects.Clock::sleep(duration);
 }

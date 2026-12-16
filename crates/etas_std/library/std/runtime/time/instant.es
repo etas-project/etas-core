@@ -12,20 +12,20 @@ public type Instant = {
 
 impl Instant {
     public flow since(self, earlier: Instant) -> Result<Duration, TimeError> ![] {
-        if self.domain != earlier.domain { return Err(TimeError.ClockMismatch); }
-        if self.millis < earlier.millis { return Err(TimeError.InvalidOrder); }
+        if self.domain != earlier.domain { return Err(TimeError::ClockMismatch); }
+        if self.millis < earlier.millis { return Err(TimeError::InvalidOrder); }
         return Ok(Duration { millis= self.millis - earlier.millis });
     }
 }
 
 public flow monotonic() -> Instant ![Error<TimeError>] {
-    return perform std.effects.Clock.monotonic();
+    return perform std.effects.Clock::monotonic();
 }
 
 public flow elapsed(start: Instant) -> Duration ![Error<TimeError>] {
     let current = monotonic();
     return match current.since(start) {
         Ok(duration) => duration,
-        Err(error) => perform Error.raise<TimeError>(error),
+        Err(error) => perform Error::raise<TimeError>(error),
     };
 }

@@ -85,52 +85,52 @@ impl CommandHandle {
     }
 
     public flow read(self, max_bytes: usize) -> CommandEvent ![] {
-        return perform std.effects.Command.read(self, max_bytes);
+        return perform std.effects.Command::read(self, max_bytes);
     }
 
     public flow write(self, body: bytes) -> unit ![] {
-        perform std.effects.Command.write(self, body);
+        perform std.effects.Command::write(self, body);
     }
 
     public flow close_stdin(self) -> unit ![] {
-        perform std.effects.Command.close_stdin(self);
+        perform std.effects.Command::close_stdin(self);
     }
 
     public flow stop(self) -> CommandEvent ![] {
-        return perform std.effects.Command.stop(self);
+        return perform std.effects.Command::stop(self);
     }
 }
 
 public flow reconnect(id: string, sandbox: std.host.sandbox.SandboxProfile) -> CommandHandle ![] {
-    return perform std.effects.Command.reconnect(id, sandbox);
+    return perform std.effects.Command::reconnect(id, sandbox);
 }
 
 public flow run(command: Command, sandbox: std.host.sandbox.SandboxProfile = std.host.sandbox.DefaultCommandSandbox) -> CommandResult ![Error<std.io.IOError>] {
-    return perform std.effects.Command.run(command, sandbox);
+    return perform std.effects.Command::run(command, sandbox);
 }
 
 public flow start(command: Command, sandbox: std.host.sandbox.SandboxProfile) -> CommandHandle ![] {
-    return perform std.effects.Command.start(command, sandbox);
+    return perform std.effects.Command::start(command, sandbox);
 }
 
 public flow start_pty(command: Command, sandbox: std.host.sandbox.SandboxProfile, size: PtySize) -> PtyHandle ![Error<PtyError>] {
-    return perform std.effects.Command.start_pty(command, sandbox, size);
+    return perform std.effects.Command::start_pty(command, sandbox, size);
 }
 
 impl PtyHandle {
     public flow read(self, max_bytes: usize) -> PtyEvent ![Error<PtyError>] {
-        return perform std.effects.Command.read_pty(self, max_bytes);
+        return perform std.effects.Command::read_pty(self, max_bytes);
     }
 
     public flow write(self, data: bytes) -> unit ![Error<PtyError>] {
-        perform std.effects.Command.write_pty(self, data);
+        perform std.effects.Command::write_pty(self, data);
     }
 
     public flow resize(self, size: PtySize) -> unit ![Error<PtyError>] {
-        perform std.effects.Command.resize_pty(self, size);
+        perform std.effects.Command::resize_pty(self, size);
     }
 
     public flow stop(self) -> unit ![Error<PtyError>] {
-        perform std.effects.Command.stop_pty(self);
+        perform std.effects.Command::stop_pty(self);
     }
 }

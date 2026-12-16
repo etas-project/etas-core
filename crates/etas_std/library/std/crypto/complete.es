@@ -23,11 +23,11 @@ public flow constant_time_eq(left: bytes, right: bytes) -> bool ![] {
 // algorithm's execution path.
 public flow hmac_sha256<K>(key: std.secret.SecretValue<K>, body: bytes)
     -> Digest ![Error<CryptoError>] {
-    return perform std.effects.Secret.use<K>(key, body);
+    return perform std.effects.Secret::use<K>(key, body);
 }
 
 public flow sha256(input: bytes) -> Digest ![] {
-    var state = Sha256State.new();
+    var state = Sha256State::new();
     let prefix = input.length - input.length % 64;
     var offset: usize = 0;
     while offset < prefix {

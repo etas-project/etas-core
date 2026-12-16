@@ -27,25 +27,25 @@ type BrowserConnection;
 public type BrowserSession = { private connection: BrowserConnection };
 
 public flow attach(profile: BrowserProfile) -> BrowserSession ![Error<BrowserError>] {
-    return perform std.effects.Browser.attach(profile);
+    return perform std.effects.Browser::attach(profile);
 }
 
 public flow create(profile: BrowserProfile) -> BrowserSession ![Error<BrowserError>] {
-    return perform std.effects.Browser.create(profile);
+    return perform std.effects.Browser::create(profile);
 }
 
 public flow close(session: BrowserSession) -> unit ![Error<BrowserError>] {
-    perform std.effects.Browser.close(session);
+    perform std.effects.Browser::close(session);
 }
 
 public flow recv(session: BrowserSession) -> BrowserMessage ![Error<BrowserError>] {
-    return perform std.effects.Browser.recv(session);
+    return perform std.effects.Browser::recv(session);
 }
 
 public flow screenshot(session: BrowserSession) -> BrowserScreenshot ![Error<BrowserError>] {
-    return perform std.effects.Browser.screenshot(session);
+    return perform std.effects.Browser::screenshot(session);
 }
 
 public flow send(session: BrowserSession, message: BrowserMessage) -> unit ![Error<BrowserError>] {
-    perform std.effects.Browser.send(session, message);
+    perform std.effects.Browser::send(session, message);
 }

@@ -19,8 +19,8 @@ public type HttpResponseDecoder = {
 impl HttpResponseDecoder {
     public flow new() -> HttpResponseDecoder ![] {
         return HttpResponseDecoder {
-            head_decoder= HttpResponseHeadDecoder.new(), head= None, phase= BodyPhase.Head,
-            start= 0, scanned= 0, chunk_line= ChunkLine.new(), body= std.bytes.BytesBuilder.new(),
+            head_decoder= HttpResponseHeadDecoder::new(), head= None, phase= BodyPhase::Head,
+            start= 0, scanned= 0, chunk_line= ChunkLine::new(), body= std.bytes.BytesBuilder::new(),
         };
     }
 
@@ -32,11 +32,11 @@ impl HttpResponseDecoder {
         if chunked && length.is_some() { return Err(ConflictingMessageFraming); }
         if (head.status >= 100 && head.status < 200) || head.status == 204 || head.status == 304 {
             if chunked || (head.status != 304 && length.unwrap_or(0) != 0) { return Err(ForbiddenResponseBody); }
-            self.phase = BodyPhase.Fixed(0);
+            self.phase = BodyPhase::Fixed(0);
         } else if chunked {
-            self.phase = BodyPhase.Size;
+            self.phase = BodyPhase::Size;
         } else {
-            self.phase = match length { Some(value) => BodyPhase.Fixed(value), None => BodyPhase.UntilEof };
+            self.phase = match length { Some(value) => BodyPhase::Fixed(value), None => BodyPhase::UntilEof };
         }
         self.head = Some(head);
         self.start = end;
@@ -49,7 +49,7 @@ impl HttpResponseDecoder {
         let reader = WireReader { input= input, end= input.length };
         while true {
             match self.phase {
-                BodyPhase.Head => {
+                BodyPhase::Head => {
                     var parser = self.head_decoder;
                     let result = parser.decode(input, end_of_stream);
                     self.head_decoder = parser;
@@ -62,16 +62,16 @@ impl HttpResponseDecoder {
                         },
                     };
                 },
-                BodyPhase.Fixed(count) => {
+                BodyPhase::Fixed(count) => {
                     if count > input.length - self.start { break; }
                     let end = self.start + count;
                     return Complete(HttpWireResponse { head= self.head.unwrap(), body= input[self.start, end)?.unwrap() }, end);
                 },
-                BodyPhase.UntilEof => {
+                BodyPhase::UntilEof => {
                     if !end_of_stream { return NeedMore; }
                     return Complete(HttpWireResponse { head= self.head.unwrap(), body= input[self.start, input.length)?.unwrap() }, input.length);
                 },
-                BodyPhase.Size => {
+                BodyPhase::Size => {
                     let (line, next, complete) = match reader.line(self.start, self.scanned) {
                         Complete(view, end) => (view, end, true),
                         Malformed(failure) => { return Malformed(failure); },
@@ -98,11 +98,11 @@ impl HttpResponseDecoder {
                             }
                             self.start = next;
                             self.scanned = next;
-                            self.phase = if size == 0 { BodyPhase.Trailers } else { BodyPhase.Data(usize { bits= size.bits }) };
+                            self.phase = if size == 0 { BodyPhase::Trailers } else { BodyPhase::Data(usize { bits= size.bits }) };
                         },
                     };
                 },
-                BodyPhase.Data(count) => {
+                BodyPhase::Data(count) => {
                     let end = self.start + count;
                     if end > input.length || input.length - end < 2 { break; }
                     if input.get(end) != Some(13) || input.get(end + 1) != Some(10) {
@@ -113,10 +113,10 @@ impl HttpResponseDecoder {
                     self.body = body;
                     self.start = end + 2;
                     self.scanned = self.start;
-                    self.chunk_line = ChunkLine.new();
-                    self.phase = BodyPhase.Size;
+                    self.chunk_line = ChunkLine::new();
+                    self.phase = BodyPhase::Size;
                 },
-                BodyPhase.Trailers => {
+                BodyPhase::Trailers => {
                     match reader.line(self.start, self.scanned) {
                         Malformed(failure) => { return Malformed(failure); },
                         NeedMore => { self.scanned = reader.resume_offset(); break; },
@@ -146,7 +146,7 @@ impl HttpResponseDecoder {
 
 public flow decode_response_incremental(input: bytes, end_of_stream: bool)
     -> HttpDecodeStep<HttpWireResponse> ![] {
-    var decoder = HttpResponseDecoder.new();
+    var decoder = HttpResponseDecoder::new();
     return decoder.decode(input, end_of_stream);
 }
 

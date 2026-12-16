@@ -30,14 +30,14 @@ impl FloatEncoding {
 
     flow limb_bit(words: Array<u128>, position: usize) -> u128 ![] {
         let word = words.get(position / 32).unwrap_or(0);
-        return (word / FloatEncoding.limb_power(position % 32)) % 2;
+        return (word / FloatEncoding::limb_power(position % 32)) % 2;
     }
 
     // Convert an exact fixed-point fraction, rounding its significand once.
     flow fraction<F ~ Float>(self, words: Array<u128>, shift: usize) -> F ![] {
         var leading = shift;
         while leading > 0 {
-            if FloatEncoding.limb_bit(words, leading - 1) != 0 { break; }
+            if FloatEncoding::limb_bit(words, leading - 1) != 0 { break; }
             leading = leading - 1;
         }
         if leading == 0 { return F { bits= 0 }; }
@@ -49,17 +49,17 @@ impl FloatEncoding {
             significand = significand * 2;
             if cursor > 0 {
                 cursor = cursor - 1;
-                significand = significand + FloatEncoding.limb_bit(words, cursor);
+                significand = significand + FloatEncoding::limb_bit(words, cursor);
             }
             count = count + 1;
         }
-        let guard = if cursor == 0 { 0 } else { FloatEncoding.limb_bit(words, cursor - 1) };
+        let guard = if cursor == 0 { 0 } else { FloatEncoding::limb_bit(words, cursor - 1) };
         var sticky = false;
         if cursor > 1 {
             var remaining = cursor - 1;
             while remaining > 0 {
                 remaining = remaining - 1;
-                if FloatEncoding.limb_bit(words, remaining) != 0 { sticky = true; break; }
+                if FloatEncoding::limb_bit(words, remaining) != 0 { sticky = true; break; }
             }
         }
         if guard != 0 && (sticky || significand % 2 != 0) { significand = significand + 1; }
@@ -84,7 +84,7 @@ impl FloatEncoding {
         let base: u128 = 4294967296;
         var product: Array<u128> = [];
         var carry: u128 = 0;
-        for digit in FloatEncoding.two_over_pi() {
+        for digit in FloatEncoding::two_over_pi() {
             let multiplied = digit * significand + carry;
             product = product.push(multiplied % base);
             carry = multiplied / base;
@@ -93,8 +93,8 @@ impl FloatEncoding {
             product = product.push(carry % base);
             carry = carry / base;
         }
-        let round_up = FloatEncoding.limb_bit(product, shift - 1) != 0;
-        let quadrant = (FloatEncoding.limb_bit(product, shift) + 2 * FloatEncoding.limb_bit(product, shift + 1) + if round_up { 1 } else { 0 }) % 4;
+        let round_up = FloatEncoding::limb_bit(product, shift - 1) != 0;
+        let quadrant = (FloatEncoding::limb_bit(product, shift) + 2 * FloatEncoding::limb_bit(product, shift + 1) + if round_up { 1 } else { 0 }) % 4;
         let count = (shift + 31) / 32;
         var words: Array<u128> = [];
         var index: usize = 0;
@@ -109,7 +109,7 @@ impl FloatEncoding {
                 } else { word = base - 1 - original; }
             }
             if index + 1 == count && shift % 32 != 0 {
-                word = word % FloatEncoding.limb_power(shift % 32);
+                word = word % FloatEncoding::limb_power(shift % 32);
             }
             words = words.push(word);
             index = index + 1;

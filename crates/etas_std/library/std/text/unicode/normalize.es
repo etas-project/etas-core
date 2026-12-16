@@ -17,17 +17,17 @@ impl NormalizationData {
             if scalar < record.start { high = middle; }
             else if scalar > record.end { low = middle + 1; }
             else {
-                if (record.no / mask) % 2 != 0 { return NormalizationCheck.No; }
-                if (record.maybe / mask) % 2 != 0 { return NormalizationCheck.Maybe; }
-                return NormalizationCheck.Yes;
+                if (record.no / mask) % 2 != 0 { return NormalizationCheck::No; }
+                if (record.maybe / mask) % 2 != 0 { return NormalizationCheck::Maybe; }
+                return NormalizationCheck::Yes;
             }
         }
-        return NormalizationCheck.Yes;
+        return NormalizationCheck::Yes;
     }
     flow quick_check(self, value: string, form: Normalization) -> NormalizationCheck ![] {
         let mask: u128 = match form {
-            Normalization.NFC => 1, Normalization.NFD => 2,
-            Normalization.NFKC => 4, Normalization.NFKD => 8,
+            Normalization::NFC => 1, Normalization::NFD => 2,
+            Normalization::NFKC => 4, Normalization::NFKD => 8,
         };
         var previous_class: usize = 0;
         var uncertain = false;
@@ -36,15 +36,15 @@ impl NormalizationData {
             // All ASCII scalars are starters and Quick_Check=Yes for every form.
             if code < 128 { previous_class = 0; continue; }
             let class = self.combining_class(code);
-            if class != 0 && previous_class > class { return NormalizationCheck.No; }
+            if class != 0 && previous_class > class { return NormalizationCheck::No; }
             previous_class = class;
             match self.quick_property(code, mask) {
-                NormalizationCheck.No => { return NormalizationCheck.No; },
-                NormalizationCheck.Maybe => { uncertain = true; },
-                NormalizationCheck.Yes => {},
+                NormalizationCheck::No => { return NormalizationCheck::No; },
+                NormalizationCheck::Maybe => { uncertain = true; },
+                NormalizationCheck::Yes => {},
             };
         }
-        return if uncertain { NormalizationCheck.Maybe } else { NormalizationCheck.Yes };
+        return if uncertain { NormalizationCheck::Maybe } else { NormalizationCheck::Yes };
     }
 
     flow combining_class(self, scalar: u32) -> usize ![] {
@@ -100,11 +100,11 @@ impl NormalizationData {
 
 impl Normalization {
     flow compatibility(self) -> bool ![] {
-        return match self { Normalization.NFKC => true, Normalization.NFKD => true, _ => false };
+        return match self { Normalization::NFKC => true, Normalization::NFKD => true, _ => false };
     }
 
     flow composed(self) -> bool ![] {
-        return match self { Normalization.NFC => true, Normalization.NFKC => true, _ => false };
+        return match self { Normalization::NFC => true, Normalization::NFKC => true, _ => false };
     }
 }
 
@@ -184,8 +184,8 @@ impl CanonicalOrder {
 }
 
 public flow normalize(value: string, form: Normalization) -> string ![] {
-    if NORMALIZER.quick_check(value, form) == NormalizationCheck.Yes { return value; }
-    var order = CanonicalOrder.new();
+    if NORMALIZER.quick_check(value, form) == NormalizationCheck::Yes { return value; }
+    var order = CanonicalOrder::new();
     let compatibility = form.compatibility();
     for scalar in std.text.chars(value) {
         order.decompose(scalar.to_u32(), compatibility);
@@ -227,8 +227,8 @@ public flow normalize(value: string, form: Normalization) -> string ![] {
 
 public flow is_normalized(value: string, form: Normalization) -> bool ![] {
     return match NORMALIZER.quick_check(value, form) {
-        NormalizationCheck.Yes => true,
-        NormalizationCheck.No => false,
-        NormalizationCheck.Maybe => normalize(value, form) == value,
+        NormalizationCheck::Yes => true,
+        NormalizationCheck::No => false,
+        NormalizationCheck::Maybe => normalize(value, form) == value,
     };
 }

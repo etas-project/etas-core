@@ -73,12 +73,12 @@ impl SequencePattern<T ~ Eq> {
             var matched: usize = 0;
             while true {
                 match (cursor.next)() {
-                    None => { return Some((segment, Iter.empty())); },
+                    None => { return Some((segment, Iter::empty())); },
                     Some((value, tail)) => {
                         segment = segment.push(value);
                         matched = self.advance(matched, value);
                         if matched == self.values.length {
-                            let output = ArrayStorage.truncate(segment, segment.length - matched);
+                            let output = ArrayStorage::truncate(segment, segment.length - matched);
                             return Some((output, self.segments(tail)));
                         }
                         cursor = tail;
@@ -102,7 +102,7 @@ impl Iter<T> {
 
     flow singleton_segments(self) -> Iter<Array<T>> ![] {
         return Iter { next= () => match (self.next)() {
-            None => Some(([], Iter.empty())),
+            None => Some(([], Iter::empty())),
             Some((value, tail)) => Some(([value], tail.singleton_segments())),
         } };
     }
@@ -113,7 +113,7 @@ impl Iter<T> {
             var segment: Array<T> = [];
             while true {
                 match (cursor.next)() {
-                    None => { return Some((segment, Iter.empty())); },
+                    None => { return Some((segment, Iter::empty())); },
                     Some((value, tail)) => {
                         if predicate(value) { return Some((segment, tail.split_segments(predicate))); }
                         segment = segment.push(value);
@@ -127,7 +127,7 @@ impl Iter<T> {
 
 public flow find_sequence<T ~ Eq>(items: Iter<T>, pattern: Array<T>) -> Option<usize> ![] {
     if pattern.length == 0 { return Some(0); }
-    let compiled = SequencePattern.new(pattern);
+    let compiled = SequencePattern::new(pattern);
     var end: usize = 0;
     var matched: usize = 0;
     for value in items {
@@ -140,7 +140,7 @@ public flow find_sequence<T ~ Eq>(items: Iter<T>, pattern: Array<T>) -> Option<u
 
 public flow find_all_sequences<T ~ Eq>(items: Iter<T>, pattern: Array<T>, overlapping: bool = false) -> Iter<(usize, usize)> ![] {
     if pattern.length == 0 { return Iter { next= () => Some(((0, 0), items.boundaries_after(0))) }; }
-    return SequencePattern.new(pattern).matches(items, 0, 0, overlapping);
+    return SequencePattern::new(pattern).matches(items, 0, 0, overlapping);
 }
 
 public flow split_on<T ~ Eq>(items: Iter<T>, separator: T) -> Iter<Array<T>> ![] {
@@ -153,7 +153,7 @@ public flow split_when<T>(items: Iter<T>, predicate: (T) -> bool ![]) -> Iter<Ar
 
 public flow split_sequence<T ~ Eq>(items: Iter<T>, separator: Array<T>) -> Iter<Array<T>> ![] {
     if separator.length == 0 { return Iter { next= () => Some(([], items.singleton_segments())) }; }
-    return SequencePattern.new(separator).segments(items);
+    return SequencePattern::new(separator).segments(items);
 }
 
 public flow split_when_collect<T, effect E>(items: Iter<T>, predicate: (T) -> bool ![E]) -> Array<Array<T>> ![E] {

@@ -1,7 +1,7 @@
 module std.math;
 
 public flow sin<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     if is_nan(x) { return x; }
     if is_infinite(x) { return F { bits= encoding.exponent_maximum * encoding.scale + encoding.scale / 2 }; }
     if x.bits % encoding.sign == 0 { return x; }
@@ -12,7 +12,7 @@ public flow sin<F ~ Float>(x: F) -> F ![] {
 }
 
 public flow cos<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     if is_nan(x) { return x; }
     if is_infinite(x) { return F { bits= encoding.exponent_maximum * encoding.scale + encoding.scale / 2 }; }
     let (quadrant, reduced) = encoding.reduced_angle(F { bits= x.bits % encoding.sign });
@@ -21,7 +21,7 @@ public flow cos<F ~ Float>(x: F) -> F ![] {
 }
 
 public flow tan<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     if is_nan(x) { return x; }
     if is_infinite(x) { return F { bits= encoding.exponent_maximum * encoding.scale + encoding.scale / 2 }; }
     if x.bits % encoding.sign == 0 { return x; }
@@ -52,7 +52,7 @@ impl FloatEncoding {
 
 public flow atan<F ~ Float>(x: F) -> F ![] {
     if is_nan(x) { return x; }
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let magnitude = F { bits= x.bits % encoding.sign };
     let half_pi = encoding.constant<F>(0x3fc90fdb, 0x3ff921fb54442d18);
     let quarter_pi = encoding.constant<F>(0x3f490fdb, 0x3fe921fb54442d18);
@@ -69,7 +69,7 @@ public flow atan<F ~ Float>(x: F) -> F ![] {
 public flow atan2<F ~ Float>(y: F, x: F) -> F ![] {
     if is_nan(y) { return y; }
     if is_nan(x) { return x; }
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let zero = F { bits= 0 };
     let half_pi = encoding.constant<F>(0x3fc90fdb, 0x3ff921fb54442d18);
     let negative_x = x.bits >= encoding.sign;
@@ -92,7 +92,7 @@ public flow atan2<F ~ Float>(y: F, x: F) -> F ![] {
 public flow asin<F ~ Float>(x: F) -> F ![] {
     if is_nan(x) { return x; }
     if abs(x) > 1 {
-        let encoding = FloatEncoding.of(x);
+        let encoding = FloatEncoding::of(x);
         return F { bits= encoding.exponent_maximum * encoding.scale + encoding.scale / 2 };
     }
     return atan2(x, sqrt((1 - x) * (1 + x)));
@@ -101,7 +101,7 @@ public flow asin<F ~ Float>(x: F) -> F ![] {
 public flow acos<F ~ Float>(x: F) -> F ![] {
     if is_nan(x) { return x; }
     if abs(x) > 1 {
-        let encoding = FloatEncoding.of(x);
+        let encoding = FloatEncoding::of(x);
         return F { bits= encoding.exponent_maximum * encoding.scale + encoding.scale / 2 };
     }
     return atan2(sqrt((1 - x) * (1 + x)), x);

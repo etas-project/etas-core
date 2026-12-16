@@ -25,9 +25,9 @@ impl Scope {
     // Refill a slot when any admitted root finishes. Descendants cannot
     // free a slot. Only this bounded path needs a completion queue.
     flow map_bounded<T, effect E>(count: usize, width: usize, compute: (usize) -> T ![E]) -> Array<T> ![E] {
-        return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+        return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
             var tasks: Array<Task<T, ![E]>> = [];
-            var active: OrderedSet<u64> = OrderedSet.new();
+            var active: OrderedSet<u64> = OrderedSet::new();
             while tasks.length < count {
                 while active.len() == width {
                     let event = scheduler.next_completion();
@@ -54,15 +54,15 @@ public flow join<A, B, effect E>(jobs: (() -> A ![E], () -> B ![E]), limits: Arr
     -> (A, B) ![E] {
     let (job_a, job_b) = jobs;
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, 2);
+        let width = Scope::concurrency(limits, 2);
         if width < 2 {
-            return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+            return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
                 let value_a = await(start(job_a));
                 return (value_a, await(start(job_b)));
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         let task_a = start(job_a);
         let task_b = start(job_b);
         return (await(task_a), await(task_b));
@@ -73,9 +73,9 @@ public flow join<A, B, C, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C !
     -> (A, B, C) ![E] {
     let (job_a, job_b, job_c) = jobs;
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, 3);
+        let width = Scope::concurrency(limits, 3);
         if width < 3 {
-            return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+            return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
                 let task_a = start(() => job_a());
                 if width <= 1 {
                     while true {
@@ -93,7 +93,7 @@ public flow join<A, B, C, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C !
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         let task_a = start(job_a);
         let task_b = start(job_b);
         let task_c = start(job_c);
@@ -105,9 +105,9 @@ public flow join<A, B, C, D, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> 
     -> (A, B, C, D) ![E] {
     let (job_a, job_b, job_c, job_d) = jobs;
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, 4);
+        let width = Scope::concurrency(limits, 4);
         if width < 4 {
-            return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+            return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
                 let task_a = start(() => job_a());
                 if width <= 1 {
                     while true {
@@ -132,7 +132,7 @@ public flow join<A, B, C, D, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> 
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         let task_a = start(job_a);
         let task_b = start(job_b);
         let task_c = start(job_c);
@@ -143,15 +143,15 @@ public flow join<A, B, C, D, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> 
 
 public flow join<T, effect E>(jobs: Array<() -> T ![E]>, limits: Array<Limit> = []) -> Array<T> ![E] {
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, jobs.length);
+        let width = Scope::concurrency(limits, jobs.length);
         if width < jobs.length {
-            return Scope.map_bounded(jobs.length, width, (i: usize) => {
+            return Scope::map_bounded(jobs.length, width, (i: usize) => {
                 let job = jobs.get(i).unwrap();
                 return job();
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<T, ![E]>> = [];
         for job in jobs {
             tasks = tasks.push(start(job));
@@ -166,15 +166,15 @@ public flow join<T, effect E>(jobs: Array<() -> T ![E]>, limits: Array<Limit> = 
 
 public flow collect<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> Array<Result<T, X>> ![E] {
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, jobs.length);
+        let width = Scope::concurrency(limits, jobs.length);
         if width < jobs.length {
-            return Scope.map_bounded(jobs.length, width, (i: usize) => {
+            return Scope::map_bounded(jobs.length, width, (i: usize) => {
                 let job = jobs.get(i).unwrap();
                 return job()?;
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<T, X>, ![E]>> = [];
         for job in jobs {
             tasks = tasks.push(start(() => job()?));
@@ -189,14 +189,14 @@ public flow collect<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits:
 
 public flow map_concurrent<A, B, effect E>(values: Array<A>, transform: (A) -> B ![E], limits: Array<Limit> = []) -> Array<B> ![E] {
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, values.length);
+        let width = Scope::concurrency(limits, values.length);
         if width < values.length {
-            return Scope.map_bounded(values.length, width, (i: usize) => {
+            return Scope::map_bounded(values.length, width, (i: usize) => {
                 return transform(values.get(i).unwrap());
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<B, ![E]>> = [];
         for value in values {
             tasks = tasks.push(start(() => transform(value)));
@@ -212,14 +212,14 @@ public flow map_concurrent<A, B, effect E>(values: Array<A>, transform: (A) -> B
 public flow map_concurrent_collect<A, B, X, effect E>(values: Array<A>, transform: (A) -> B ![Error<X>, E], limits: Array<Limit> = [])
     -> Array<Result<B, X>> ![E] {
     if limits.length != 0 {
-        let width = Scope.concurrency(limits, values.length);
+        let width = Scope::concurrency(limits, values.length);
         if width < values.length {
-            return Scope.map_bounded(values.length, width, (i: usize) => {
+            return Scope::map_bounded(values.length, width, (i: usize) => {
                 return transform(values.get(i).unwrap())?;
             });
         }
     }
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<B, X>, ![E]>> = [];
         for value in values {
             tasks = tasks.push(start(() => transform(value)?));
@@ -233,10 +233,10 @@ public flow map_concurrent_collect<A, B, X, effect E>(values: Array<A>, transfor
 }
 
 public flow try_join<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> Result<Array<T>, X> ![E] {
-    let width = if limits.length == 0 { jobs.length } else { Scope.concurrency(limits, jobs.length) };
-    return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    let width = if limits.length == 0 { jobs.length } else { Scope::concurrency(limits, jobs.length) };
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<T, X>, ![E]>> = [];
-        var roots: std.collections.OrderedMap<u64, usize> = std.collections.OrderedMap.new();
+        var roots: std.collections.OrderedMap<u64, usize> = std.collections.OrderedMap::new();
         var slots: Array<Option<T>> = [];
         var complete: usize = 0;
         var primary: Option<(usize, X)> = None;
@@ -299,11 +299,11 @@ public flow try_join<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits
 }
 
 public flow race<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> T ![Error<X>, E] {
-    let width = if limits.length == 0 { jobs.length } else { Scope.concurrency(limits, jobs.length) };
+    let width = if limits.length == 0 { jobs.length } else { Scope::concurrency(limits, jobs.length) };
     if jobs.length == 0 { std.core.abort("race requires at least one job"); }
-    let result: Result<T, X> = Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+    let result: Result<T, X> = Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<T, X>, ![E]>> = [];
-        var roots: std.collections.OrderedMap<u64, usize> = std.collections.OrderedMap.new();
+        var roots: std.collections.OrderedMap<u64, usize> = std.collections.OrderedMap::new();
         var complete: usize = 0;
         var primary: Option<(usize, X)> = None;
         while complete < jobs.length {
@@ -342,6 +342,6 @@ public flow race<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Ar
     });
     return match result {
         Ok(value) => value,
-        Err(error) => perform Error.raise<X>(error),
+        Err(error) => perform Error::raise<X>(error),
     };
 }

@@ -34,7 +34,7 @@ type TaggedWriter = { private output: string, private maximum: usize };
 impl TaggedWriter {
     flow raw(var self, text: string) -> unit ![Error<DataError>] {
         if text.length > self.maximum - self.output.length {
-            perform Error.raise<DataError>(DataError { code= "budget_exceeded", message= "stored value exceeds codec limits" });
+            perform Error::raise<DataError>(DataError { code= "budget_exceeded", message= "stored value exceeds codec limits" });
         }
         self.output = self.output + text;
     }
@@ -43,7 +43,7 @@ impl TaggedWriter {
         let input = value.utf8;
         let remaining = self.maximum - self.output.length;
         if remaining < 2 || input.length > remaining - 2 {
-            perform Error.raise<DataError>(DataError { code= "budget_exceeded", message= "stored value exceeds codec limits" });
+            perform Error::raise<DataError>(DataError { code= "budget_exceeded", message= "stored value exceeds codec limits" });
         }
         var start: usize = 0;
         var offset: usize = 0;
@@ -77,9 +77,9 @@ impl TaggedWriter {
     }
 
     flow number(var self, value: f64) -> unit ![Error<DataError>] {
-        match std.json.stringify(JsonValue.Number(value)) {
+        match std.json.stringify(JsonValue::Number(value)) {
             Ok(text) => self.raw(text),
-            Err(_) => perform Error.raise<DataError>(DataError { code= "schema_mismatch", message= "non-finite host float cannot be stored" }),
+            Err(_) => perform Error::raise<DataError>(DataError { code= "schema_mismatch", message= "non-finite host float cannot be stored" }),
         };
     }
 
@@ -100,25 +100,25 @@ impl TaggedWriter {
 
     flow value(var self, value: Data) -> unit ![Error<DataError>] {
         match value {
-            Data.Unit => self.raw("{\"kind\":\"unit\"}"),
-            Data.Bool(value) => {
+            Data::Unit => self.raw("{\"kind\":\"unit\"}"),
+            Data::Bool(value) => {
                 self.scalar_header("bool");
                 self.raw(if value { "true" } else { "false" });
                 self.raw("}");
             },
-            Data.Int(value) => {
+            Data::Int(value) => {
                 self.scalar_header("int"); self.quote(std.text.from_i128(value)); self.raw("}");
             },
-            Data.UInt(value) => {
+            Data::UInt(value) => {
                 self.scalar_header("uint"); self.quote(std.text.from_u128(value)); self.raw("}");
             },
-            Data.Float(value) => {
+            Data::Float(value) => {
                 self.scalar_header("float"); self.number(value); self.raw("}");
             },
-            Data.String(value) => {
+            Data::String(value) => {
                 self.scalar_header("string"); self.quote(value); self.raw("}");
             },
-            Data.Bytes(value) => {
+            Data::Bytes(value) => {
                 self.raw("{\"kind\":\"bytes\",\"value\":[");
                 if value.length > 0 {
                     let elements = BYTE_ELEMENTS;
@@ -139,10 +139,10 @@ impl TaggedWriter {
                 }
                 self.raw("]}");
             },
-            Data.List(values) => {
+            Data::List(values) => {
                 self.raw("{\"items\":"); self.sequence(values); self.raw(",\"kind\":\"list\"}");
             },
-            Data.Map(entries) => {
+            Data::Map(entries) => {
                 self.raw("{\"entries\":[");
                 var separator = "";
                 for (key, value) in entries {
@@ -151,13 +151,13 @@ impl TaggedWriter {
                 }
                 self.raw("],\"kind\":\"map\"}");
             },
-            Data.Record(fields) => {
+            Data::Record(fields) => {
                 self.raw("{\"fields\":[");
-                var seen: std.collections.OrderedSet<string> = std.collections.OrderedSet.new();
+                var seen: std.collections.OrderedSet<string> = std.collections.OrderedSet::new();
                 var separator = "";
                 for (name, value) in fields {
                     if seen.contains(name) {
-                        perform Error.raise<DataError>(DataError { code= "schema_mismatch", message= "duplicate stored record field" });
+                        perform Error::raise<DataError>(DataError { code= "schema_mismatch", message= "duplicate stored record field" });
                     }
                     seen = seen.insert(name);
                     self.raw(separator); self.raw("{\"name\":"); self.quote(name);
@@ -165,11 +165,11 @@ impl TaggedWriter {
                 }
                 self.raw("],\"kind\":\"record\"}");
             },
-            Data.Variant(name, fields) => {
+            Data::Variant(name, fields) => {
                 self.raw("{\"fields\":"); self.sequence(fields);
                 self.raw(",\"kind\":\"variant\",\"name\":"); self.quote(name); self.raw("}");
             },
-            Data.Json(value) => {
+            Data::Json(value) => {
                 self.scalar_header("json"); self.json(value); self.raw("}");
             },
         };
@@ -177,19 +177,19 @@ impl TaggedWriter {
 
     flow json(var self, value: JsonValue) -> unit ![Error<DataError>] {
         match value {
-            JsonValue.Null => self.raw("null"),
-            JsonValue.Bool(value) => self.raw(if value { "true" } else { "false" }),
-            JsonValue.Number(value) => self.number(value),
-            JsonValue.String(value) => self.quote(value),
-            JsonValue.Array(values) => {
+            JsonValue::Null => self.raw("null"),
+            JsonValue::Bool(value) => self.raw(if value { "true" } else { "false" }),
+            JsonValue::Number(value) => self.number(value),
+            JsonValue::String(value) => self.quote(value),
+            JsonValue::Array(values) => {
                 self.raw("["); var separator = "";
                 for value in values {
                     self.raw(separator); self.json(value); separator = ",";
                 }
                 self.raw("]");
             },
-            JsonValue.Object(fields) => {
-                var ordered: std.collections.OrderedMap<string, JsonValue> = std.collections.OrderedMap.new();
+            JsonValue::Object(fields) => {
+                var ordered: std.collections.OrderedMap<string, JsonValue> = std.collections.OrderedMap::new();
                 for (name, value) in fields {
                     ordered = ordered.insert(name, value);
                 }

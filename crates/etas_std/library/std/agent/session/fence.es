@@ -8,9 +8,9 @@ impl SessionHistoryFence {
     // certify freshness; the backend checks both atomically at publication.
     flow subject(self, context: StorageContext) -> string ![Error<StorageError>] {
         if self.opaque.length > context.max_value_bytes {
-            perform Error.raise<StorageError>(StorageError { code= "limit_exceeded", message= "session history fence exceeds storage limits", operation= None });
+            perform Error::raise<StorageError>(StorageError { code= "limit_exceeded", message= "session history fence exceeds storage limits", operation= None });
         }
-        let document = FenceValue.parse(self.opaque, context.max_depth);
+        let document = FenceValue::parse(self.opaque, context.max_depth);
         let envelope = document.object(["claims", "seal"], []);
         envelope.get("seal").unwrap().hex(64);
         let claims_value = envelope.get("claims").unwrap();
@@ -32,7 +32,7 @@ impl SessionHistoryFence {
         if lower - 1 > upper || after != lower - 1 { document.invalid(); }
         match selection.get("retained_after") {
             None => {},
-            Some(FenceValue.Null) => {},
+            Some(FenceValue::Null) => {},
             Some(value) => { let cutoff = value.integer128(); },
         };
         return session;

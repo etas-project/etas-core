@@ -32,7 +32,7 @@ impl Data {
     public flow tagged(self, max_bytes: usize) -> Result<string, DataError> ![] {
         // Capture is identity on Data while applying the actual neutral-value
         // node/depth/byte budget to newly source-assembled protocol envelopes.
-        let bounded = match Data.capture(self) { Ok(value) => value, Err(error) => { return Err(error); }, };
+        let bounded = match Data::capture(self) { Ok(value) => value, Err(error) => { return Err(error); }, };
         var writer = TaggedWriter { output= "", maximum= max_bytes };
         return match writer.value(bounded)? {
             Ok(_) => Ok(writer.output),
@@ -46,69 +46,69 @@ impl Data {
 
     flow project_json(self) -> JsonValue ![Error<DataError>] {
         return match self {
-            Data.Unit => JsonValue.Null,
-            Data.Bool(value) => JsonValue.Bool(value),
-            Data.Int(value) => {
+            Data::Unit => JsonValue::Null,
+            Data::Bool(value) => JsonValue::Bool(value),
+            Data::Int(value) => {
                 if value < -9223372036854775808 || value > 9223372036854775807 {
-                    perform Error.raise<DataError>(DataError { code= "schema_mismatch", message= "signed integer is outside JSON i64 range" });
+                    perform Error::raise<DataError>(DataError { code= "schema_mismatch", message= "signed integer is outside JSON i64 range" });
                 }
-                JsonValue.Number(std.text.parse_f64(std.text.from_i128(value)).unwrap())
+                JsonValue::Number(std.text.parse_f64(std.text.from_i128(value)).unwrap())
             },
-            Data.UInt(value) => {
+            Data::UInt(value) => {
                 if value > 18446744073709551615 {
-                    perform Error.raise<DataError>(DataError { code= "schema_mismatch", message= "unsigned integer is outside JSON u64 range" });
+                    perform Error::raise<DataError>(DataError { code= "schema_mismatch", message= "unsigned integer is outside JSON u64 range" });
                 }
-                JsonValue.Number(std.text.parse_f64(std.text.from_u128(value)).unwrap())
+                JsonValue::Number(std.text.parse_f64(std.text.from_u128(value)).unwrap())
             },
-            Data.Float(value) => {
+            Data::Float(value) => {
                 if value.bits % 9223372036854775808 >= 9218868437227405312 {
-                    perform Error.raise<DataError>(DataError { code= "schema_mismatch", message= "floating-point value is not finite" });
+                    perform Error::raise<DataError>(DataError { code= "schema_mismatch", message= "floating-point value is not finite" });
                 }
-                JsonValue.Number(value)
+                JsonValue::Number(value)
             },
-            Data.String(value) => JsonValue.String(value),
-            Data.Bytes(value) => {
+            Data::String(value) => JsonValue::String(value),
+            Data::Bytes(value) => {
                 var items: Array<JsonValue> = [];
                 for byte in value {
-                    items = items.push(JsonValue.Number(std.text.parse_f64(std.text.from_u8(byte)).unwrap()));
+                    items = items.push(JsonValue::Number(std.text.parse_f64(std.text.from_u8(byte)).unwrap()));
                 }
-                JsonValue.Array(items)
+                JsonValue::Array(items)
             },
-            Data.List(values) => {
+            Data::List(values) => {
                 var items: Array<JsonValue> = [];
                 for value in values {
                     items = items.push(value.project_json());
                 }
-                JsonValue.Array(items)
+                JsonValue::Array(items)
             },
-            Data.Map(entries) => {
+            Data::Map(entries) => {
                 var items: Array<JsonValue> = [];
                 for (key, value) in entries {
-                    items = items.push(JsonValue.Array([key.project_json(), value.project_json()]));
+                    items = items.push(JsonValue::Array([key.project_json(), value.project_json()]));
                 }
-                JsonValue.Array(items)
+                JsonValue::Array(items)
             },
-            Data.Record(fields) => {
+            Data::Record(fields) => {
                 var object: Map<string, JsonValue> = {};
                 for (name, value) in fields {
                     if object.contains_key(name) {
-                        perform Error.raise<DataError>(DataError { code= "schema_mismatch", message= "record contains duplicate JSON field name" });
+                        perform Error::raise<DataError>(DataError { code= "schema_mismatch", message= "record contains duplicate JSON field name" });
                     }
                     object = object.insert(name, value.project_json());
                 }
-                JsonValue.Object(object)
+                JsonValue::Object(object)
             },
-            Data.Variant(name, fields) => {
+            Data::Variant(name, fields) => {
                 var items: Array<JsonValue> = [];
                 for value in fields {
                     items = items.push(value.project_json());
                 }
                 var object: Map<string, JsonValue> = {};
-                object = object.insert("fields", JsonValue.Array(items));
-                object = object.insert("name", JsonValue.String(name));
-                JsonValue.Object(object)
+                object = object.insert("fields", JsonValue::Array(items));
+                object = object.insert("name", JsonValue::String(name));
+                JsonValue::Object(object)
             },
-            Data.Json(value) => value,
+            Data::Json(value) => value,
         };
     }
 }

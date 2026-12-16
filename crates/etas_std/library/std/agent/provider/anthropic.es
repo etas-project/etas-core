@@ -14,23 +14,23 @@ impl Anthropic {
             if message.calls.length != 0 {
                 return Err("Anthropic-compatible tool result messages cannot carry tool_calls");
             }
-            let result = JsonValue.Object({
-                "type" => JsonValue.String("tool_result"),
-                "tool_use_id" => JsonValue.String(id),
-                "content" => JsonValue.String(message.content),
+            let result = JsonValue::Object({
+                "type" => JsonValue::String("tool_result"),
+                "tool_use_id" => JsonValue::String(id),
+                "content" => JsonValue::String(message.content),
             });
-            return Ok(JsonValue.Object({
-                "role" => JsonValue.String("user"),
-                "content" => JsonValue.Array([result]),
+            return Ok(JsonValue::Object({
+                "role" => JsonValue::String("user"),
+                "content" => JsonValue::Array([result]),
             }));
         }
         if message.role != "user" && message.role != "assistant" {
             return Err("model role is not valid inside Anthropic messages");
         }
         if message.provider_data.is_empty() && message.calls.length == 0 {
-            return Ok(JsonValue.Object({
-                "role" => JsonValue.String(message.role),
-                "content" => JsonValue.String(message.content),
+            return Ok(JsonValue::Object({
+                "role" => JsonValue::String(message.role),
+                "content" => JsonValue::String(message.content),
             }));
         }
 
@@ -41,11 +41,11 @@ impl Anthropic {
                 return Err("unsupported model continuation namespace or role");
             }
             let continuation = match data {
-                JsonValue.Array(items) => items,
+                JsonValue::Array(items) => items,
                 _ => { return Err("invalid Anthropic continuation data"); },
             };
             for block in continuation {
-                let kind = Wire.text(block, "type");
+                let kind = Wire::text(block, "type");
                 if kind != Some("thinking") && kind != Some("redacted_thinking") {
                     return Err("continuation data is not a thinking block");
                 }
@@ -53,23 +53,23 @@ impl Anthropic {
             }
         }
         if message.content != "" {
-            blocks = blocks.push(JsonValue.Object({
-                "type" => JsonValue.String("text"),
-                "text" => JsonValue.String(message.content),
+            blocks = blocks.push(JsonValue::Object({
+                "type" => JsonValue::String("text"),
+                "text" => JsonValue::String(message.content),
             }));
         }
         for call in message.calls {
             if message.role != "assistant" { return Err("only assistant messages may carry tool calls"); }
-            blocks = blocks.push(JsonValue.Object({
-                "type" => JsonValue.String("tool_use"),
-                "id" => JsonValue.String(call.id),
-                "name" => JsonValue.String(call.name),
+            blocks = blocks.push(JsonValue::Object({
+                "type" => JsonValue::String("tool_use"),
+                "id" => JsonValue::String(call.id),
+                "name" => JsonValue::String(call.name),
                 "input" => call.args,
             }));
         }
-        return Ok(JsonValue.Object({
-            "role" => JsonValue.String(message.role),
-            "content" => JsonValue.Array(blocks),
+        return Ok(JsonValue::Object({
+            "role" => JsonValue::String(message.role),
+            "content" => JsonValue::Array(blocks),
         }));
     }
 
@@ -83,20 +83,20 @@ impl Anthropic {
             if message.role == "system" {
                 system = system.push(message.content);
             } else {
-                match Anthropic.message(message) {
+                match Anthropic::message(message) {
                     Ok(item) => { messages = messages.push(item); },
                     Err(error) => { return Err(error); },
                 };
             }
         }
         var body: Map<string, JsonValue> = {
-            "model" => JsonValue.String(request.model),
-            "messages" => JsonValue.Array(messages),
+            "model" => JsonValue::String(request.model),
+            "messages" => JsonValue::Array(messages),
         };
         var tools: Array<JsonValue> = [];
         for tool in request.tools {
-            tools = tools.push(JsonValue.Object({
-                "name" => JsonValue.String(tool.name),
+            tools = tools.push(JsonValue::Object({
+                "name" => JsonValue::String(tool.name),
                 "input_schema" => tool.schema,
             }));
         }
@@ -104,50 +104,50 @@ impl Anthropic {
         var choice = request.choice;
         if request.schema.is_some() && (tools.length == 0 || choice == "auto") {
             let schema = request.schema.unwrap();
-            let encoded = match Wire.encode(schema) {
+            let encoded = match Wire::encode(schema) {
                 Ok(text) => text,
                 Err(error) => { return Err(error); },
             };
             system = system.push("Return only a JSON value matching this JSON Schema. Do not include markdown, prose, or extra keys. Use plain UTF-8 string text; do not emit Unicode escape sequences.\n" + encoded);
             if tools.length == 0 { choice = "etas_emit_output"; }
-            tools = tools.push(JsonValue.Object({
-                "name" => JsonValue.String("etas_emit_output"),
-                "description" => JsonValue.String("Emit the final Etas agent output."),
+            tools = tools.push(JsonValue::Object({
+                "name" => JsonValue::String("etas_emit_output"),
+                "description" => JsonValue::String("Emit the final Etas agent output."),
                 "input_schema" => schema,
             }));
         }
         if system.length != 0 {
-            body = body.insert("system", JsonValue.String(std.text.join(system, "\n")));
+            body = body.insert("system", JsonValue::String(std.text.join(system, "\n")));
         }
         if tools.length != 0 {
-            body = body.insert("tools", JsonValue.Array(tools));
+            body = body.insert("tools", JsonValue::Array(tools));
             if choice == "required" {
-                body = body.insert("tool_choice", JsonValue.Object({ "type" => JsonValue.String("any") }));
+                body = body.insert("tool_choice", JsonValue::Object({ "type" => JsonValue::String("any") }));
             } else if choice == "auto" {
                 if request.schema.is_some() {
-                    body = body.insert("tool_choice", JsonValue.Object({ "type" => JsonValue.String("auto") }));
+                    body = body.insert("tool_choice", JsonValue::Object({ "type" => JsonValue::String("auto") }));
                 }
             } else {
                 if choice == "" { return Err("required model tool choice cannot be empty"); }
-                body = body.insert("tool_choice", JsonValue.Object({
-                    "type" => JsonValue.String("tool"),
-                    "name" => JsonValue.String(choice),
+                body = body.insert("tool_choice", JsonValue::Object({
+                    "type" => JsonValue::String("tool"),
+                    "name" => JsonValue::String(choice),
                 }));
             }
         }
-        return Wire.request(body, request.max_tokens);
+        return Wire::request(body, request.max_tokens);
     }
 
     public flow decode(body: string) -> Result<ProviderResponse, string> ![] {
-        let response = match Wire.parse(body) {
+        let response = match Wire::parse(body) {
             Ok(root) => root,
             Err(_) => { return Err("Anthropic-compatible response is not valid JSON"); },
         };
-        let (input_tokens, output_tokens) = match Wire.usage(response, "input_tokens", "output_tokens") {
+        let (input_tokens, output_tokens) = match Wire::usage(response, "input_tokens", "output_tokens") {
             Ok(counts) => counts,
             Err(error) => { return Err(error); },
         };
-        let finish = Wire.text(response, "stop_reason").unwrap_or("");
+        let finish = Wire::text(response, "stop_reason").unwrap_or("");
         var stop = "complete";
         var reason = "";
         if finish == "max_tokens" || finish == "pause_turn" || finish == "model_context_window_exceeded" {
@@ -159,8 +159,8 @@ impl Anthropic {
         } else if finish != "end_turn" && finish != "stop_sequence" && finish != "tool_use" {
             return Err("Anthropic-compatible response has a missing or unknown stop_reason");
         }
-        let content = match Wire.get(response, "content") {
-            Some(JsonValue.Array(items)) => items,
+        let content = match Wire::get(response, "content") {
+            Some(JsonValue::Array(items)) => items,
             _ => { return Err("Anthropic-compatible response is missing content array"); },
         };
         var parts: Array<string> = [];
@@ -168,14 +168,14 @@ impl Anthropic {
         var calls: Array<ProviderCall> = [];
         var continuation: Array<JsonValue> = [];
         for block in content {
-            let kind = match Wire.text(block, "type") {
+            let kind = match Wire::text(block, "type") {
                 Some(kind) => kind,
                 None => { return Err("Anthropic-compatible content block is missing type"); },
             };
             if kind == "thinking" || kind == "redacted_thinking" {
                 continuation = continuation.push(block);
             } else if kind == "text" {
-                let text = match Wire.text(block, "text") {
+                let text = match Wire::text(block, "text") {
                     Some(text) => text,
                     None => { return Err("Anthropic-compatible text block is missing text"); },
                 };
@@ -183,9 +183,9 @@ impl Anthropic {
             } else if kind == "tool_use" {
                 // Partial arguments must never reach the tool executor.
                 if stop != "complete" { continue; }
-                let id = Wire.text(block, "id");
-                let name = Wire.text(block, "name");
-                let args = Wire.get(block, "input");
+                let id = Wire::text(block, "id");
+                let name = Wire::text(block, "name");
+                let args = Wire::get(block, "input");
                 if id.is_none() || name.is_none() {
                     stop = "invalid_tool_call";
                     reason = "provider response field is missing or not a string";
@@ -217,12 +217,12 @@ impl Anthropic {
         }
         var provider_data: Map<string, JsonValue> = {};
         if continuation.length != 0 {
-            provider_data = provider_data.insert("anthropic.v1", JsonValue.Array(continuation));
+            provider_data = provider_data.insert("anthropic.v1", JsonValue::Array(continuation));
         }
-        let id = match Wire.get(response, "id") {
+        let id = match Wire::get(response, "id") {
             None => None,
-            Some(JsonValue.Null) => None,
-            Some(JsonValue.String(id)) => Some(id),
+            Some(JsonValue::Null) => None,
+            Some(JsonValue::String(id)) => Some(id),
             _ => { return Err("provider response field is missing or not a string"); },
         };
         return Ok(ProviderResponse {

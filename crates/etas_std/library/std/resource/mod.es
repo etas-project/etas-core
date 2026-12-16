@@ -21,9 +21,9 @@ impl Scope {
 }
 
 public flow scope<R, effect E>(body: () -> R ![E]) -> R ![E, Error<ResourceError>] {
-    let report = Scope.enter(body);
+    let report = Scope::enter(body);
     if !report.failures.is_empty() {
-        perform Error.raise<ResourceError>(ResourceError.CleanupFailed(report.failures));
+        perform Error::raise<ResourceError>(ResourceError::CleanupFailed(report.failures));
     }
     return report.value;
 }

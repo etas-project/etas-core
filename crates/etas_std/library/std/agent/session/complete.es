@@ -55,15 +55,15 @@ public flow current_session() -> std.agent.session.SessionId ![];
 
 // Read one bounded page from an existing session using a stable backend cursor.
 public flow history_page(config: SessionConfig, cursor: Option<SessionCursor>, limit: u32) -> SessionHistoryPage ![Error<std.memory.StorageError>] {
-    return perform std.effects.Session.read(config, cursor, Some(limit));
+    return perform std.effects.Session::read(config, cursor, Some(limit));
 }
 
 impl std.agent.session.Conversation {
     public flow load(config: SessionConfig) -> Conversation ![Error<std.memory.StorageError>] {
-        let session = perform std.effects.Session.resolve(config);
+        let session = perform std.effects.Session::resolve(config);
         var selected = config;
         selected.id = session;
-        let page = perform std.effects.Session.read(selected, None, None);
+        let page = perform std.effects.Session::read(selected, None, None);
         let cursor = match page.cursor {
             None => None,
             Some(value) => Some(value.opaque),
@@ -82,9 +82,9 @@ impl std.agent.session.Conversation {
 impl std.agent.session.SessionConfig {
     public flow continue_or_new<T ~ SessionKey>(key: T) -> SessionConfig ![] {
         return SessionConfig {
-            id= SessionId("continue_or_new:" + key::SessionKey.stable_key()),
-            context= ContextPolicy.All,
-            retention= RetentionPolicy.Forever,
+            id= SessionId("continue_or_new:" + key::SessionKey::stable_key()),
+            context= ContextPolicy::All,
+            retention= RetentionPolicy::Forever,
         };
     }
 }

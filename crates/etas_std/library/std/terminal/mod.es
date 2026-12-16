@@ -19,10 +19,10 @@ public type TerminalOptions = {
     max_event_bytes: usize, max_paste_bytes: usize, max_pending_events: usize,
 };
 public let DefaultTerminalOptions = TerminalOptions {
-    target= TerminalTarget.Stdio,
-    modes= TerminalModes.Active { raw= true, alternate_screen= FeatureRequest.Require, cursor_visible= false,
-        mouse= FeatureRequest.Off, mouse_mode= MouseMode.Buttons, bracketed_paste= FeatureRequest.Prefer,
-        focus= FeatureRequest.Prefer, enhanced_keyboard= FeatureRequest.Prefer },
+    target= TerminalTarget::Stdio,
+    modes= TerminalModes::Active { raw= true, alternate_screen= FeatureRequest::Require, cursor_visible= false,
+        mouse= FeatureRequest::Off, mouse_mode= MouseMode::Buttons, bracketed_paste= FeatureRequest::Prefer,
+        focus= FeatureRequest::Prefer, enhanced_keyboard= FeatureRequest::Prefer },
     escape_timeout= std.runtime.time.Duration { millis= 25 },
     max_event_bytes= 65536, max_paste_bytes= 1048576, max_pending_events= 256,
 };
@@ -53,50 +53,50 @@ public type MouseEvent = {
 public enum TerminalEvent { Key(KeyEvent), Mouse(MouseEvent), Paste(string), Resize(TerminalSize), Focus(bool), Unknown(bytes), }
 
 public flow open(options: TerminalOptions = DefaultTerminalOptions) -> TerminalSession ![Error<TerminalError>] {
-    return perform std.effects.Terminal.open(options);
+    return perform std.effects.Terminal::open(options);
 }
 
 public flow close(session: TerminalSession) -> unit ![Error<TerminalError>] {
-    return perform std.effects.Terminal.close(session);
+    return perform std.effects.Terminal::close(session);
 }
 
 public flow size(session: TerminalSession) -> TerminalSize ![Error<TerminalError>] {
-    return perform std.effects.Terminal.size(session);
+    return perform std.effects.Terminal::size(session);
 }
 
 public flow capabilities(session: TerminalSession) -> TerminalCapabilities ![Error<TerminalError>] {
-    return perform std.effects.Terminal.capabilities(session);
+    return perform std.effects.Terminal::capabilities(session);
 }
 
 public flow configure(session: TerminalSession, modes: TerminalModes) -> unit ![Error<TerminalError>] {
-    return perform std.effects.Terminal.configure(session, modes);
+    return perform std.effects.Terminal::configure(session, modes);
 }
 
 public flow read_event(session: TerminalSession, timeout: Option<std.runtime.time.Duration> = None) -> Option<TerminalEvent> ![Error<TerminalError>] {
-    return perform std.effects.Terminal.read_event(session, timeout);
+    return perform std.effects.Terminal::read_event(session, timeout);
 }
 
 public flow write(session: TerminalSession, data: bytes) -> unit ![Error<TerminalError>] {
-    return perform std.effects.Terminal.write(session, data);
+    return perform std.effects.Terminal::write(session, data);
 }
 
 public flow flush(session: TerminalSession) -> unit ![Error<TerminalError>] {
-    return perform std.effects.Terminal.flush(session);
+    return perform std.effects.Terminal::flush(session);
 }
 
 impl TerminalFeature ~ Eq {}
 impl TerminalFeature ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
         let tag: u8 = match self {
-            TerminalFeature.VtOutput => 0,
-            TerminalFeature.AlternateScreen => 1,
-            TerminalFeature.MouseButtons => 2,
-            TerminalFeature.MouseDrag => 3,
-            TerminalFeature.MouseMotion => 4,
-            TerminalFeature.BracketedPaste => 5,
-            TerminalFeature.Focus => 6,
-            TerminalFeature.EnhancedKeyboard => 7,
-            TerminalFeature.SynchronizedUpdate => 8,
+            TerminalFeature::VtOutput => 0,
+            TerminalFeature::AlternateScreen => 1,
+            TerminalFeature::MouseButtons => 2,
+            TerminalFeature::MouseDrag => 3,
+            TerminalFeature::MouseMotion => 4,
+            TerminalFeature::BracketedPaste => 5,
+            TerminalFeature::Focus => 6,
+            TerminalFeature::EnhancedKeyboard => 7,
+            TerminalFeature::SynchronizedUpdate => 8,
         };
         return tag.hash(state);
     }
@@ -106,14 +106,14 @@ impl KeyModifier ~ Eq {}
 impl KeyModifier ~ Hash {
     public flow hash(self, state: Hasher) -> Hasher ![] {
         let tag: u8 = match self {
-            KeyModifier.Shift => 0,
-            KeyModifier.Alt => 1,
-            KeyModifier.Ctrl => 2,
-            KeyModifier.Super => 3,
-            KeyModifier.Meta => 4,
-            KeyModifier.Hyper => 5,
-            KeyModifier.CapsLock => 6,
-            KeyModifier.NumLock => 7,
+            KeyModifier::Shift => 0,
+            KeyModifier::Alt => 1,
+            KeyModifier::Ctrl => 2,
+            KeyModifier::Super => 3,
+            KeyModifier::Meta => 4,
+            KeyModifier::Hyper => 5,
+            KeyModifier::CapsLock => 6,
+            KeyModifier::NumLock => 7,
         };
         return tag.hash(state);
     }
@@ -129,15 +129,15 @@ impl SuspensionScope {
 
 public flow with_suspended<R, effect E>(session: TerminalSession, body: () -> R ![E]) -> R ![E, Error<TerminalError>, Error<std.resource.ResourceError>] {
     let suspended: () -> R ![E, Error<TerminalError>, Error<std.resource.ResourceError>] = () => {
-        perform std.effects.Terminal.configure(session, TerminalModes.Suspended);
+        perform std.effects.Terminal::configure(session, TerminalModes::Suspended);
         return std.resource.scope(body);
     };
     let restore: (TerminalModes) -> unit ![Error<TerminalError>] = prior => {
-        perform std.effects.Terminal.configure(session, prior);
+        perform std.effects.Terminal::configure(session, prior);
     };
-    let report = SuspensionScope.enter(suspended, restore, session);
+    let report = SuspensionScope::enter(suspended, restore, session);
     if !report.failures.is_empty() {
-        perform Error.raise<std.resource.ResourceError>(std.resource.ResourceError.CleanupFailed(report.failures));
+        perform Error::raise<std.resource.ResourceError>(std.resource.ResourceError::CleanupFailed(report.failures));
     }
     return report.value;
 }

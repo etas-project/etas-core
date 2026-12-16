@@ -3,7 +3,7 @@ module std.text;
 public flow replace_n(text: string, pattern: string, replacement: string, limit: usize) -> string ![] {
     if limit == 0 { return text; }
     let input = text.utf8;
-    var output = TextBuilder.new();
+    var output = TextBuilder::new();
     var remaining = limit;
     var start: usize = 0;
     if pattern.length == 0 {
@@ -18,7 +18,7 @@ public flow replace_n(text: string, pattern: string, replacement: string, limit:
             remaining = remaining - 1;
         }
     } else {
-        let matcher = BytePattern.new(pattern);
+        let matcher = BytePattern::new(pattern);
         while remaining > 0 {
             match matcher.find(input, start) {
                 None => { break; },

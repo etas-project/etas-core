@@ -18,7 +18,7 @@ public flow splitn(text: string, separator: string, limit: usize) -> Array<strin
             remaining = remaining - 1;
         }
     } else {
-        let matcher = BytePattern.new(separator);
+        let matcher = BytePattern::new(separator);
         while remaining > 0 {
             match matcher.find(input, start) {
                 None => { break; },
@@ -38,7 +38,7 @@ public flow split(text: string, separator: string) -> Array<string> ![] {
 }
 public flow split_once(text: string, separator: string) -> Option<(string, string)> ![] {
     let input = text.utf8;
-    return match BytePattern.new(separator).find(input, 0) {
+    return match BytePattern::new(separator).find(input, 0) {
         Some((start, end)) => Some((
             TextSpan { input= input, start= 0, end= start }.materialize(),
             TextSpan { input= input, start= end, end= input.length }.materialize(),
@@ -48,7 +48,7 @@ public flow split_once(text: string, separator: string) -> Option<(string, strin
 }
 public flow rsplit_once(text: string, separator: string) -> Option<(string, string)> ![] {
     let input = text.utf8;
-    return match BytePattern.new(separator).last(input) {
+    return match BytePattern::new(separator).last(input) {
         Some((start, end)) => Some((
             TextSpan { input= input, start= 0, end= start }.materialize(),
             TextSpan { input= input, start= end, end= input.length }.materialize(),

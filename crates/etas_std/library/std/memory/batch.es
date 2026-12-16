@@ -10,7 +10,7 @@ public type MemoryWriteBatch = {
 impl MemoryWriteBatch {
     public flow new() -> MemoryWriteBatch ![Error<StorageError>] {
         return MemoryWriteBatch {
-            key= StorageContext.current().operation_key(),
+            key= StorageContext::current().operation_key(),
             identity= "etas.memory.batch.v1",
             intents= [],
         };
@@ -26,13 +26,13 @@ impl MemoryWriteBatch {
 
     public flow operation_ref(self) -> StorageOperationRef ![] {
         var fingerprint = "";
-        for byte in std.crypto.Blake3.hash(self.identity.utf8) {
+        for byte in std.crypto.Blake3::hash(self.identity.utf8) {
             fingerprint = fingerprint + byte.bits.hex_fixed(2);
         }
         return StorageOperationRef { key= self.key, fingerprint= fingerprint };
     }
 
     public flow commit(self) -> WriteOutcome<MemoryWriteReceipt<bytes>, MemoryWriteRejection> ![Error<StorageError>] {
-        return perform std.effects.Memory.commit_batch(self.operation_ref(), self.intents);
+        return perform std.effects.Memory::commit_batch(self.operation_ref(), self.intents);
     }
 }

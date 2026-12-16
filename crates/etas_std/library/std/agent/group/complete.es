@@ -9,11 +9,11 @@ public flow round_robin<S, effect E>(
     stop_when: (S) -> bool ![],
 ) -> RoundRobinResult<S> ![E, Error<GroupError>] {
     let count = participants.len();
-    if count == 0 { perform Error.raise<GroupError>(GroupError.EmptyParticipants); }
+    if count == 0 { perform Error::raise<GroupError>(GroupError::EmptyParticipants); }
     var state = initial;
     var turns: usize = 0;
     if stop_when(state) {
-        return RoundRobinResult { state= state, turns= turns, reason= GroupStop.PredicateSatisfied };
+        return RoundRobinResult { state= state, turns= turns, reason= GroupStop::PredicateSatisfied };
     }
     while turns < max_turns {
         let participant = match participants.get(turns % count) {
@@ -23,8 +23,8 @@ public flow round_robin<S, effect E>(
         state = participant(state);
         turns = turns + 1;
         if stop_when(state) {
-            return RoundRobinResult { state= state, turns= turns, reason= GroupStop.PredicateSatisfied };
+            return RoundRobinResult { state= state, turns= turns, reason= GroupStop::PredicateSatisfied };
         }
     }
-    return RoundRobinResult { state= state, turns= turns, reason= GroupStop.TurnLimitReached };
+    return RoundRobinResult { state= state, turns= turns, reason= GroupStop::TurnLimitReached };
 }

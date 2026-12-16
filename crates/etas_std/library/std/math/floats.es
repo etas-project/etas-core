@@ -39,32 +39,32 @@ impl FloatEncoding {
 }
 
 public flow is_nan<F ~ Float>(x: F) -> bool ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return encoding.bits % encoding.sign > encoding.exponent_maximum * encoding.scale;
 }
 public flow is_finite<F ~ Float>(x: F) -> bool ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return (encoding.bits % encoding.sign) / encoding.scale < encoding.exponent_maximum;
 }
 public flow is_infinite<F ~ Float>(x: F) -> bool ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return encoding.bits % encoding.sign == encoding.exponent_maximum * encoding.scale;
 }
 public flow is_normal<F ~ Float>(x: F) -> bool ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let exponent = (encoding.bits % encoding.sign) / encoding.scale;
     return exponent > 0 && exponent < encoding.exponent_maximum;
 }
 public flow is_sign_negative<F ~ Float>(x: F) -> bool ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return encoding.bits >= encoding.sign;
 }
 public flow trunc<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return F { bits= encoding.truncated_bits() };
 }
 public flow floor<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let truncated = encoding.truncated_bits();
     if truncated == encoding.bits { return x; }
     if encoding.bits < encoding.sign { return F { bits= truncated }; }
@@ -72,7 +72,7 @@ public flow floor<F ~ Float>(x: F) -> F ![] {
     return F { bits= truncated + encoding.unit() };
 }
 public flow ceil<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let truncated = encoding.truncated_bits();
     if truncated == encoding.bits { return x; }
     if encoding.bits >= encoding.sign { return F { bits= truncated }; }
@@ -80,7 +80,7 @@ public flow ceil<F ~ Float>(x: F) -> F ![] {
     return F { bits= truncated + encoding.unit() };
 }
 public flow round<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let truncated = encoding.truncated_bits();
     if truncated == encoding.bits { return x; }
     let magnitude = encoding.bits % encoding.sign;
@@ -99,7 +99,7 @@ public flow round<F ~ Float>(x: F) -> F ![] {
     return F { bits= truncated };
 }
 public flow sqrt<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let magnitude = encoding.bits % encoding.sign;
     let nonfinite = encoding.exponent_maximum * encoding.scale;
     if magnitude == 0 || magnitude > nonfinite { return x; }
@@ -152,12 +152,12 @@ public flow hypot<F ~ Float>(x: F, y: F) -> F ![] {
     return large * sqrt(1 + ratio * ratio);
 }
 public flow copysign<F ~ Float>(magnitude: F, sign: F) -> F ![] {
-    let encoding = FloatEncoding.of(magnitude);
+    let encoding = FloatEncoding::of(magnitude);
     let sign_bit = if sign.bits >= encoding.sign { encoding.sign } else { 0 };
     return F { bits= magnitude.bits % encoding.sign + sign_bit };
 }
 public flow total_cmp<F ~ Float>(a: F, b: F) -> i32 ![] {
-    let encoding = FloatEncoding.of(a);
+    let encoding = FloatEncoding::of(a);
     let left = a.bits;
     let right = b.bits;
     if left == right { return 0; }
@@ -168,18 +168,18 @@ public flow total_cmp<F ~ Float>(a: F, b: F) -> i32 ![] {
     return if left < right { -1 } else { 1 };
 }
 public flow pi<F ~ Float>() -> F ![] {
-    let encoding = FloatEncoding.of(F { bits= 0 });
+    let encoding = FloatEncoding::of(F { bits= 0 });
     return F { bits= if encoding.fraction_width == 23 { 0x40490fdb } else { 0x400921fb54442d18 } };
 }
 public flow tau<F ~ Float>() -> F ![] {
-    let encoding = FloatEncoding.of(F { bits= 0 });
+    let encoding = FloatEncoding::of(F { bits= 0 });
     return F { bits= if encoding.fraction_width == 23 { 0x40c90fdb } else { 0x401921fb54442d18 } };
 }
 public flow e<F ~ Float>() -> F ![] {
-    let encoding = FloatEncoding.of(F { bits= 0 });
+    let encoding = FloatEncoding::of(F { bits= 0 });
     return F { bits= if encoding.fraction_width == 23 { 0x402df854 } else { 0x4005bf0a8b145769 } };
 }
 public flow epsilon<F ~ Float>() -> F ![] {
-    let encoding = FloatEncoding.of(F { bits= 0 });
+    let encoding = FloatEncoding::of(F { bits= 0 });
     return F { bits= if encoding.fraction_width == 23 { 0x34000000 } else { 0x3cb0000000000000 } };
 }

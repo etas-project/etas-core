@@ -16,12 +16,12 @@ public flow format(body: SyntaxBlock) -> string ![] {
     while index < body.tokens.length {
         let next = body.tokens.get(index).unwrap();
         index = index + 1;
-        if next.kind != SyntaxTokenKind.Trivia {
+        if next.kind != SyntaxTokenKind::Trivia {
             match current {
                 Some(token) => formatter.token(token, Some(next)),
                 None => {},
             };
-            if next.kind == SyntaxTokenKind.Eof {
+            if next.kind == SyntaxTokenKind::Eof {
                 var buffer = formatter.buffer;
                 return buffer.finish();
             }

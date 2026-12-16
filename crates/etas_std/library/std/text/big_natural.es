@@ -205,7 +205,7 @@ impl BigNat {
             }
             index = index + 1;
         }
-        return BigNat.canonical(output);
+        return BigNat::canonical(output);
     }
 
     // Used only after scaling a float ratio to a <= 54-bit significand.
@@ -241,7 +241,7 @@ impl BigNat {
         for word in words {
             output = output.push(word);
         }
-        return (BigNat.canonical(output), carry);
+        return (BigNat::canonical(output), carry);
     }
 
     flow decimal(self) -> string ![] {

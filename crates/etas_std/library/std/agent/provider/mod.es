@@ -36,13 +36,13 @@ type Wire = {};
 impl Wire {
     flow get(obj: JsonValue, name: string) -> Option<JsonValue> ![] {
         return match obj {
-            JsonValue.Object(fields) => fields.get(name),
+            JsonValue::Object(fields) => fields.get(name),
             _ => None,
         };
     }
     flow text(obj: JsonValue, name: string) -> Option<string> ![] {
-        return match Wire.get(obj, name) {
-            Some(JsonValue.String(text)) => Some(text),
+        return match Wire::get(obj, name) {
+            Some(JsonValue::String(text)) => Some(text),
             _ => None,
         };
     }
@@ -60,7 +60,7 @@ impl Wire {
     }
     // max_tokens is an integer on both wires. JsonValue.Number holds f64.
     flow request(fields: Map<string, JsonValue>, max_tokens: Option<u64>) -> Result<string, string> ![] {
-        let body = match Wire.encode(JsonValue.Object(fields)) {
+        let body = match Wire::encode(JsonValue::Object(fields)) {
             Ok(value) => value,
             Err(error) => { return Err(error); },
         };
@@ -70,10 +70,10 @@ impl Wire {
         };
     }
     flow count(obj: JsonValue, name: string) -> Result<Option<u64>, string> ![] {
-        return match Wire.get(obj, name) {
+        return match Wire::get(obj, name) {
             None => Ok(None),
-            Some(JsonValue.Null) => Ok(None),
-            Some(JsonValue.Number(n)) => match std.text.parse_u64(std.text.from_f64(n)) {
+            Some(JsonValue::Null) => Ok(None),
+            Some(JsonValue::Number(n)) => match std.text.parse_u64(std.text.from_f64(n)) {
                 Ok(total) => Ok(Some(total)),
                 Err(_) => Err("invalid provider token count"),
             },
@@ -81,17 +81,17 @@ impl Wire {
         };
     }
     flow usage(body: JsonValue, input: string, output: string) -> Result<(Option<u64>, Option<u64>), string> ![] {
-        let usage = match Wire.get(body, "usage") {
+        let usage = match Wire::get(body, "usage") {
             None => { return Ok((None, None)); },
-            Some(JsonValue.Null) => { return Ok((None, None)); },
-            Some(JsonValue.Object(fields)) => JsonValue.Object(fields),
+            Some(JsonValue::Null) => { return Ok((None, None)); },
+            Some(JsonValue::Object(fields)) => JsonValue::Object(fields),
             _ => { return Err("invalid provider usage"); },
         };
-        let received = match Wire.count(usage, input) {
+        let received = match Wire::count(usage, input) {
             Ok(count) => count,
             Err(error) => { return Err(error); },
         };
-        return match Wire.count(usage, output) {
+        return match Wire::count(usage, output) {
             Ok(count) => Ok((received, count)),
             Err(error) => Err(error),
         };
@@ -104,14 +104,14 @@ public enum Provider { OpenAI, Anthropic }
 impl Provider {
     public flow encode(self, request: ProviderRequest) -> Result<string, string> ![] {
         return match self {
-            Provider.OpenAI => OpenAI.encode(request),
-            Provider.Anthropic => Anthropic.encode(request),
+            Provider::OpenAI => OpenAI::encode(request),
+            Provider::Anthropic => Anthropic::encode(request),
         };
     }
     public flow decode(self, body: string) -> Result<ProviderResponse, string> ![] {
         return match self {
-            Provider.OpenAI => OpenAI.decode(body),
-            Provider.Anthropic => Anthropic.decode(body),
+            Provider::OpenAI => OpenAI::decode(body),
+            Provider::Anthropic => Anthropic::decode(body),
         };
     }
 }

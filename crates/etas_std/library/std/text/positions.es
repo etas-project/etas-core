@@ -15,7 +15,7 @@ public flow is_ascii(text: string) -> bool ![] {
 }
 
 public flow char_get<I ~ Index>(text: string, index: I) -> Option<char> ![] {
-    let requested = match index::Index.to_usize() {
+    let requested = match index::Index::to_usize() {
         Some(value) => value,
         None => { return None; },
     };
@@ -28,7 +28,7 @@ public flow char_get<I ~ Index>(text: string, index: I) -> Option<char> ![] {
 }
 
 public flow is_char_boundary<I ~ Index>(text: string, index: I) -> bool ![] {
-    let byte = match index::Index.to_usize() {
+    let byte = match index::Index::to_usize() {
         Some(value) => value,
         None => { return false; },
     };

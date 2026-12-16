@@ -90,7 +90,7 @@ impl FloatEncoding {
 }
 
 public flow exp<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     if is_nan(x) { return x; }
     let high = encoding.constant<F>(0x42b17218, 0x40862e42fefa39ef);
     let low = encoding.constant<F>(0xc2d00000, 0xc087500000000000);
@@ -98,7 +98,7 @@ public flow exp<F ~ Float>(x: F) -> F ![] {
     if x < low { return F { bits= 0 }; }
     let inverse_ln2 = encoding.constant<F>(0x3fb8aa3b, 0x3ff71547652b82fe);
     let whole = round(x * inverse_ln2);
-    let exponent = FloatEncoding.of(whole).small_integer();
+    let exponent = FloatEncoding::of(whole).small_integer();
     let ln2_high = encoding.constant<F>(0x3f317000, 0x3fe62e42fee00000);
     let ln2_low = encoding.constant<F>(0x3805fdf4, 0x3dea39ef35793c76);
     let reduced = (x - whole * ln2_high) - whole * ln2_low;
@@ -106,21 +106,21 @@ public flow exp<F ~ Float>(x: F) -> F ![] {
 }
 
 public flow exp2<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     if is_nan(x) { return x; }
     let high = encoding.constant<F>(0x43000000, 0x4090000000000000);
     let low = encoding.constant<F>(0xc3160000, 0xc090cc0000000000);
     if x > high { return F { bits= encoding.exponent_maximum * encoding.scale }; }
     if x < low { return F { bits= 0 }; }
     let whole = round(x);
-    let exponent = FloatEncoding.of(whole).small_integer();
+    let exponent = FloatEncoding::of(whole).small_integer();
     let remainder = x - whole;
     let reduced = remainder * encoding.constant<F>(0x3f317000, 0x3fe62e42fee00000) + remainder * encoding.constant<F>(0x3805fdf4, 0x3dea39ef35793c76);
     return encoding.exponential(reduced, exponent);
 }
 
 public flow ln<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     let magnitude = x.bits % encoding.sign;
     let nonfinite = encoding.exponent_maximum * encoding.scale;
     if magnitude > nonfinite { return x; }
@@ -161,17 +161,17 @@ public flow ln<F ~ Float>(x: F) -> F ![] {
 }
 
 public flow log2<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return ln(x) * encoding.constant<F>(0x3fb8aa3b, 0x3ff71547652b82fe);
 }
 
 public flow log10<F ~ Float>(x: F) -> F ![] {
-    let encoding = FloatEncoding.of(x);
+    let encoding = FloatEncoding::of(x);
     return ln(x) * encoding.constant<F>(0x3ede5bd9, 0x3fdbcb7b1526e50e);
 }
 
 public flow pow<F ~ Float>(base: F, exponent: F) -> F ![] {
-    let encoding = FloatEncoding.of(base);
+    let encoding = FloatEncoding::of(base);
     let zero = F { bits= 0 };
     let one: F = 1;
     if exponent == zero || base == one { return one; }
@@ -183,7 +183,7 @@ public flow pow<F ~ Float>(base: F, exponent: F) -> F ![] {
         if magnitude == one { return one; }
         return F { bits= if (magnitude > one) == (exponent > zero) { infinity } else { 0 } };
     }
-    let parity = FloatEncoding.of(exponent).integer_parity();
+    let parity = FloatEncoding::of(exponent).integer_parity();
     let odd = match parity { Some(odd) => odd, None => false };
     let sign = if odd && base.bits >= encoding.sign { encoding.sign } else { 0 };
     if magnitude == zero || is_infinite(magnitude) {
@@ -198,7 +198,7 @@ public flow pow<F ~ Float>(base: F, exponent: F) -> F ![] {
     if parity.is_some() && abs(exponent) <= 127 {
         // Small integral powers avoid logarithmic error and reciprocal
         // overflow from first computing a positive power of a large base.
-        var remaining = FloatEncoding.of(abs(exponent)).small_integer();
+        var remaining = FloatEncoding::of(abs(exponent)).small_integer();
         var factor = if exponent < zero { one / magnitude } else { magnitude };
         while remaining > 0 {
             if remaining % 2 != 0 { result = result * factor; }

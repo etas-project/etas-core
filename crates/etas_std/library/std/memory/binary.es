@@ -86,7 +86,7 @@ impl StorageBinary {
         match measure.reserve(5) { Ok(_) => {}, Err(error) => { return Err(error); }, };
         match measure.text(schema) { Ok(_) => {}, Err(error) => { return Err(error); }, };
         match measure.value(value, key, 1) { Ok(_) => {}, Err(error) => { return Err(error); }, };
-        var writer = StorageWriter { output= std.bytes.BytesBuilder.new(), key= key };
+        var writer = StorageWriter { output= std.bytes.BytesBuilder::new(), key= key };
         writer.append(bytes { data= [69, 84, 83, 1, if key { 1 } else { 0 }] });
         writer.blob(schema.utf8);
         match writer.value(value) { Ok(_) => {}, Err(error) => { return Err(error); }, };
@@ -95,7 +95,7 @@ impl StorageBinary {
 
     flow decode(self, schema: string, input: bytes, key: bool) -> Result<StorageValue, StorageError> ![] {
         if input.length > self.maximum_bytes {
-            return Err(StorageBinary.failure("limit_exceeded", "storage input exceeds its byte budget"));
+            return Err(StorageBinary::failure("limit_exceeded", "storage input exceeds its byte budget"));
         }
         var reader = StorageReader {
             key= key, check_encoding= false,
@@ -106,19 +106,19 @@ impl StorageBinary {
         for byte in expected {
             let actual = match reader.byte() { Ok(value) => value, Err(error) => { return Err(error); }, };
             if actual != byte {
-                return Err(StorageBinary.failure("schema_mismatch", "storage format, version or codec mode differs"));
+                return Err(StorageBinary::failure("schema_mismatch", "storage format, version or codec mode differs"));
             }
         }
         let actual_schema = match reader.blob() { Ok(value) => value, Err(error) => { return Err(error); }, };
         if actual_schema != schema.utf8 {
-            return match std.codec.text.utf8_decode(actual_schema, std.codec.text.MalformedInput.Strict) {
-                Ok(_) => Err(StorageBinary.failure("schema_mismatch", "storage type schema differs")),
-                Err(_) => Err(StorageBinary.failure("invalid_encoding", "storage text is not valid UTF-8")),
+            return match std.codec.text.utf8_decode(actual_schema, std.codec.text.MalformedInput::Strict) {
+                Ok(_) => Err(StorageBinary::failure("schema_mismatch", "storage type schema differs")),
+                Err(_) => Err(StorageBinary::failure("invalid_encoding", "storage text is not valid UTF-8")),
             };
         }
         let value = match reader.value(1) { Ok(value) => value, Err(error) => { return Err(error); }, };
         if reader.offset != input.length {
-            return Err(StorageBinary.failure("invalid_encoding", "storage value has trailing bytes"));
+            return Err(StorageBinary::failure("invalid_encoding", "storage value has trailing bytes"));
         }
         // Fixed-width scalars, valid UTF-8 and strictly ordered record fields
         // already determine a unique encoding. Sets and maps also need the
@@ -126,7 +126,7 @@ impl StorageBinary {
         if reader.check_encoding {
             let encoded = match self.encode(schema, value, key) { Ok(value) => value, Err(error) => { return Err(error); }, };
             if encoded != input {
-                return Err(StorageBinary.failure("invalid_encoding", "storage value is not in canonical layout"));
+                return Err(StorageBinary::failure("invalid_encoding", "storage value is not in canonical layout"));
             }
         }
         return Ok(value);
@@ -136,7 +136,7 @@ impl StorageBinary {
 impl StorageMeasure {
     flow reserve(var self, count: usize) -> Result<unit, StorageError> ![] {
         if count > self.bytes_left {
-            return Err(StorageBinary.failure("limit_exceeded", "storage value exceeds its byte budget"));
+            return Err(StorageBinary::failure("limit_exceeded", "storage value exceeds its byte budget"));
         }
         self.bytes_left = self.bytes_left - count;
         return Ok(());
@@ -162,38 +162,38 @@ impl StorageMeasure {
 
     flow value(var self, value: StorageValue, key: bool, depth: usize) -> Result<unit, StorageError> ![] {
         if depth > self.maximum_depth || self.nodes_left == 0 {
-            return Err(StorageBinary.failure("limit_exceeded", "storage value exceeds its node or depth budget"));
+            return Err(StorageBinary::failure("limit_exceeded", "storage value exceeds its node or depth budget"));
         }
         self.nodes_left = self.nodes_left - 1;
         match self.reserve(1) { Ok(_) => {}, Err(error) => { return Err(error); }, };
         return match value {
-            StorageValue.Unit => Ok(()),
-            StorageValue.Bool(_) => self.reserve(1),
-            StorageValue.Scalar(tag, width, bits) => {
-                let count = match StorageBinary.scalar_width(tag, width) {
+            StorageValue::Unit => Ok(()),
+            StorageValue::Bool(_) => self.reserve(1),
+            StorageValue::Scalar(tag, width, bits) => {
+                let count = match StorageBinary::scalar_width(tag, width) {
                     Some(count) => count,
-                    None => { return Err(StorageBinary.failure("invalid_encoding", "unknown storage scalar or width")); },
+                    None => { return Err(StorageBinary::failure("invalid_encoding", "unknown storage scalar or width")); },
                 };
                 if key && (tag == 32 || tag == 33) {
-                    return Err(StorageBinary.failure("schema_mismatch", "raw floats are not storage keys"));
+                    return Err(StorageBinary::failure("schema_mismatch", "raw floats are not storage keys"));
                 }
                 var remaining = bits;
                 var index: usize = 0;
                 while index < count { remaining = remaining / 256; index = index + 1; }
                 if remaining != 0 || (tag == 34 && (bits > 1114111 || (bits >= 55296 && bits <= 57343))) {
-                    return Err(StorageBinary.failure("invalid_encoding", "storage scalar is outside its representation"));
+                    return Err(StorageBinary::failure("invalid_encoding", "storage scalar is outside its representation"));
                 }
                 self.reserve(count + if tag == 21 || tag == 29 { 1 } else { 0 })
             },
-            StorageValue.String(value) => self.text(value),
-            StorageValue.Bytes(value) => self.blob(value),
-            StorageValue.Sequence(kind, values) => {
+            StorageValue::String(value) => self.text(value),
+            StorageValue::Bytes(value) => self.blob(value),
+            StorageValue::Sequence(kind, values) => {
                 if kind < 64 || kind > 71 {
-                    return Err(StorageBinary.failure("invalid_encoding", "unknown storage sequence kind"));
+                    return Err(StorageBinary::failure("invalid_encoding", "unknown storage sequence kind"));
                 }
                 self.values(values, key || kind == 71, depth + 1)
             },
-            StorageValue.Map(entries) => {
+            StorageValue::Map(entries) => {
                 match self.reserve(8) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 for (entry_key, entry_value) in entries {
                     match self.value(entry_key, true, depth + 1) { Ok(_) => {}, Err(error) => { return Err(error); }, };
@@ -201,7 +201,7 @@ impl StorageMeasure {
                 }
                 Ok(())
             },
-            StorageValue.Record(fields) => {
+            StorageValue::Record(fields) => {
                 match self.reserve(8) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 for (name, field) in fields {
                     match self.text(name) { Ok(_) => {}, Err(error) => { return Err(error); }, };
@@ -209,18 +209,18 @@ impl StorageMeasure {
                 }
                 Ok(())
             },
-            StorageValue.Nominal(identity, inner) => {
+            StorageValue::Nominal(identity, inner) => {
                 match self.text(identity) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 self.value(inner, key, depth + 1)
             },
-            StorageValue.Variant(identity, name, fields) => {
+            StorageValue::Variant(identity, name, fields) => {
                 match self.text(identity) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 match self.text(name) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 self.values(fields, key, depth + 1)
             },
-            StorageValue.Trust(label, provenance, inner) => {
+            StorageValue::Trust(label, provenance, inner) => {
                 if label > 3 {
-                    return Err(StorageBinary.failure("invalid_encoding", "unknown storage trust label"));
+                    return Err(StorageBinary::failure("invalid_encoding", "unknown storage trust label"));
                 }
                 match self.reserve(1) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 match self.blob(provenance) { Ok(_) => {}, Err(error) => { return Err(error); }, };
@@ -259,7 +259,7 @@ impl StorageWriter {
     }
 
     flow fragment(value: StorageValue, key: bool) -> Result<bytes, StorageError> ![] {
-        var writer = StorageWriter { output= std.bytes.BytesBuilder.new(), key= key };
+        var writer = StorageWriter { output= std.bytes.BytesBuilder::new(), key= key };
         match writer.value(value) { Ok(_) => {}, Err(error) => { return Err(error); }, };
         return Ok(writer.output.build());
     }
@@ -274,33 +274,33 @@ impl StorageWriter {
 
     flow value(var self, value: StorageValue) -> Result<unit, StorageError> ![] {
         match value {
-            StorageValue.Unit => { self.byte(0); },
-            StorageValue.Bool(value) => { self.byte(1); self.byte(if value { 1 } else { 0 }); },
-            StorageValue.Scalar(tag, width, bits) => {
+            StorageValue::Unit => { self.byte(0); },
+            StorageValue::Bool(value) => { self.byte(1); self.byte(if value { 1 } else { 0 }); },
+            StorageValue::Scalar(tag, width, bits) => {
                 self.byte(tag);
                 if tag == 21 || tag == 29 { self.byte(width); }
                 self.integer(bits, usize { bits= width.bits });
             },
-            StorageValue.String(value) => { self.byte(48); self.blob(value.utf8); },
-            StorageValue.Bytes(value) => { self.byte(49); self.blob(value); },
-            StorageValue.Sequence(kind, values) => {
+            StorageValue::String(value) => { self.byte(48); self.blob(value.utf8); },
+            StorageValue::Bytes(value) => { self.byte(49); self.blob(value); },
+            StorageValue::Sequence(kind, values) => {
                 self.byte(kind);
                 if kind != 71 {
                     return self.values(values);
                 }
                 var keyed: Array<(bytes, StorageValue)> = [];
                 for item in values {
-                    let key = match StorageWriter.fragment(item, true) { Ok(value) => value, Err(error) => { return Err(error); }, };
+                    let key = match StorageWriter::fragment(item, true) { Ok(value) => value, Err(error) => { return Err(error); }, };
                     keyed = keyed.push((key, item));
                 }
                 let sorted = std.collections.sort_by(keyed, (a: (bytes, StorageValue), b: (bytes, StorageValue)) => {
                     let (left, _) = a; let (right, _) = b;
-                    return StorageBinary.compare_bytes(left, right);
+                    return StorageBinary::compare_bytes(left, right);
                 });
                 var previous: Option<bytes> = None;
                 for (encoded, _) in sorted {
                     match previous {
-                        Some(old) => { if old == encoded { return Err(StorageBinary.failure("invalid_encoding", "duplicate storage set element")); } },
+                        Some(old) => { if old == encoded { return Err(StorageBinary::failure("invalid_encoding", "duplicate storage set element")); } },
                         None => {},
                     };
                     previous = Some(encoded);
@@ -312,21 +312,21 @@ impl StorageWriter {
                     for item in values { match self.value(item) { Ok(_) => {}, Err(error) => { return Err(error); }, }; }
                 }
             },
-            StorageValue.Map(entries) => {
+            StorageValue::Map(entries) => {
                 self.byte(72);
                 var keyed: Array<(bytes, StorageValue, StorageValue)> = [];
                 for (entry_key, entry_value) in entries {
-                    let encoded = match StorageWriter.fragment(entry_key, true) { Ok(value) => value, Err(error) => { return Err(error); }, };
+                    let encoded = match StorageWriter::fragment(entry_key, true) { Ok(value) => value, Err(error) => { return Err(error); }, };
                     keyed = keyed.push((encoded, entry_key, entry_value));
                 }
                 let sorted = std.collections.sort_by(keyed, (a: (bytes, StorageValue, StorageValue), b: (bytes, StorageValue, StorageValue)) => {
                     let (left, _, _) = a; let (right, _, _) = b;
-                    return StorageBinary.compare_bytes(left, right);
+                    return StorageBinary::compare_bytes(left, right);
                 });
                 var previous: Option<bytes> = None;
                 for (encoded, _, _) in sorted {
                     match previous {
-                        Some(old) => { if old == encoded { return Err(StorageBinary.failure("invalid_encoding", "duplicate storage map key")); } },
+                        Some(old) => { if old == encoded { return Err(StorageBinary::failure("invalid_encoding", "duplicate storage map key")); } },
                         None => {},
                     };
                     previous = Some(encoded);
@@ -344,7 +344,7 @@ impl StorageWriter {
                     }
                 }
             },
-            StorageValue.Record(fields) => {
+            StorageValue::Record(fields) => {
                 self.byte(80);
                 let sorted = std.collections.sort_by(fields, (a: (string, StorageValue), b: (string, StorageValue)) => {
                     let (left, _) = a; let (right, _) = b;
@@ -354,7 +354,7 @@ impl StorageWriter {
                 var previous: Option<string> = None;
                 for (name, field) in sorted {
                     match previous {
-                        Some(old) => { if old == name { return Err(StorageBinary.failure("invalid_encoding", "duplicate storage record field")); } },
+                        Some(old) => { if old == name { return Err(StorageBinary::failure("invalid_encoding", "duplicate storage record field")); } },
                         None => {},
                     };
                     previous = Some(name);
@@ -362,15 +362,15 @@ impl StorageWriter {
                     match self.value(field) { Ok(_) => {}, Err(error) => { return Err(error); }, };
                 }
             },
-            StorageValue.Nominal(identity, inner) => {
+            StorageValue::Nominal(identity, inner) => {
                 self.byte(81); self.blob(identity.utf8);
                 match self.value(inner) { Ok(_) => {}, Err(error) => { return Err(error); }, };
             },
-            StorageValue.Variant(identity, name, fields) => {
+            StorageValue::Variant(identity, name, fields) => {
                 self.byte(82); self.blob(identity.utf8); self.blob(name.utf8);
                 return self.values(fields);
             },
-            StorageValue.Trust(label, provenance, inner) => {
+            StorageValue::Trust(label, provenance, inner) => {
                 self.byte(83); self.byte(label); self.blob(provenance);
                 match self.value(inner) { Ok(_) => {}, Err(error) => { return Err(error); }, };
             },
@@ -382,7 +382,7 @@ impl StorageWriter {
 impl StorageReader {
     flow byte(var self) -> Result<u8, StorageError> ![] {
         if self.offset == self.input.length {
-            return Err(StorageBinary.failure("invalid_encoding", "truncated storage value"));
+            return Err(StorageBinary::failure("invalid_encoding", "truncated storage value"));
         }
         let value = self.input.get(self.offset).unwrap();
         self.offset = self.offset + 1;
@@ -391,7 +391,7 @@ impl StorageReader {
 
     flow integer(var self, width: usize) -> Result<u128, StorageError> ![] {
         if width > self.input.length - self.offset {
-            return Err(StorageBinary.failure("invalid_encoding", "truncated storage scalar"));
+            return Err(StorageBinary::failure("invalid_encoding", "truncated storage scalar"));
         }
         var value: u128 = 0;
         var place: u128 = 1;
@@ -408,7 +408,7 @@ impl StorageReader {
     flow count(var self, maximum: usize) -> Result<usize, StorageError> ![] {
         let value = match self.integer(8) { Ok(value) => value, Err(error) => { return Err(error); }, };
         if value > maximum.bits {
-            return Err(StorageBinary.failure("invalid_encoding", "storage length exceeds its available input or node budget"));
+            return Err(StorageBinary::failure("invalid_encoding", "storage length exceeds its available input or node budget"));
         }
         return Ok(usize { bits= value });
     }
@@ -416,7 +416,7 @@ impl StorageReader {
     flow blob(var self) -> Result<bytes, StorageError> ![] {
         let length = match self.count(self.input.length - self.offset) { Ok(value) => value, Err(error) => { return Err(error); }, };
         if length > self.input.length - self.offset {
-            return Err(StorageBinary.failure("invalid_encoding", "truncated storage byte string"));
+            return Err(StorageBinary::failure("invalid_encoding", "truncated storage byte string"));
         }
         let start = self.offset;
         self.offset = start + length;
@@ -425,9 +425,9 @@ impl StorageReader {
 
     flow text(var self) -> Result<string, StorageError> ![] {
         let value = match self.blob() { Ok(value) => value, Err(error) => { return Err(error); }, };
-        return match std.codec.text.utf8_decode(value, std.codec.text.MalformedInput.Strict) {
+        return match std.codec.text.utf8_decode(value, std.codec.text.MalformedInput::Strict) {
             Ok(value) => Ok(value),
-            Err(_) => Err(StorageBinary.failure("invalid_encoding", "storage text is not valid UTF-8")),
+            Err(_) => Err(StorageBinary::failure("invalid_encoding", "storage text is not valid UTF-8")),
         };
     }
 
@@ -445,15 +445,15 @@ impl StorageReader {
 
     flow value(var self, depth: usize) -> Result<StorageValue, StorageError> ![] {
         if depth > self.maximum_depth || self.nodes_left == 0 {
-            return Err(StorageBinary.failure("limit_exceeded", "storage value exceeds its node or depth budget"));
+            return Err(StorageBinary::failure("limit_exceeded", "storage value exceeds its node or depth budget"));
         }
         self.nodes_left = self.nodes_left - 1;
         let tag = match self.byte() { Ok(value) => value, Err(error) => { return Err(error); }, };
-        if tag == 0 { return Ok(StorageValue.Unit); }
+        if tag == 0 { return Ok(StorageValue::Unit); }
         if tag == 1 {
             let value = match self.byte() { Ok(value) => value, Err(error) => { return Err(error); }, };
-            if value > 1 { return Err(StorageBinary.failure("invalid_encoding", "invalid storage boolean")); }
-            return Ok(StorageValue.Bool(value == 1));
+            if value > 1 { return Err(StorageBinary::failure("invalid_encoding", "invalid storage boolean")); }
+            return Ok(StorageValue::Bool(value == 1));
         }
         if (tag >= 16 && tag <= 21) || (tag >= 24 && tag <= 29) || (tag >= 32 && tag <= 34) {
             let width: u8 = if tag == 21 || tag == 29 {
@@ -461,29 +461,29 @@ impl StorageReader {
             } else {
                 match tag { 16 => 1, 17 => 2, 18 => 4, 19 => 8, 20 => 16, 24 => 1, 25 => 2, 26 => 4, 27 => 8, 28 => 16, 32 => 4, 33 => 8, _ => 4, }
             };
-            let count = match StorageBinary.scalar_width(tag, width) {
+            let count = match StorageBinary::scalar_width(tag, width) {
                 Some(value) => value,
-                None => { return Err(StorageBinary.failure("invalid_encoding", "invalid storage scalar width")); },
+                None => { return Err(StorageBinary::failure("invalid_encoding", "invalid storage scalar width")); },
             };
             let bits = match self.integer(count) { Ok(value) => value, Err(error) => { return Err(error); }, };
             if (self.key && (tag == 32 || tag == 33)) ||
                 (tag == 34 && (bits > 1114111 || (bits >= 55296 && bits <= 57343))) {
                 self.check_encoding = true;
             }
-            return Ok(StorageValue.Scalar(tag, width, bits));
+            return Ok(StorageValue::Scalar(tag, width, bits));
         }
         if tag == 48 {
             let text = match self.text() { Ok(value) => value, Err(error) => { return Err(error); }, };
-            return Ok(StorageValue.String(text));
+            return Ok(StorageValue::String(text));
         }
         if tag == 49 {
             let data = match self.blob() { Ok(value) => value, Err(error) => { return Err(error); }, };
-            return Ok(StorageValue.Bytes(data));
+            return Ok(StorageValue::Bytes(data));
         }
         if tag >= 64 && tag <= 71 {
             if tag == 71 { self.check_encoding = true; }
             let values = match self.values(depth + 1) { Ok(value) => value, Err(error) => { return Err(error); }, };
-            return Ok(StorageValue.Sequence(tag, values));
+            return Ok(StorageValue::Sequence(tag, values));
         }
         if tag == 72 {
             self.check_encoding = true;
@@ -496,7 +496,7 @@ impl StorageReader {
                 entries = entries.push((key, value));
                 index = index + 1;
             }
-            return Ok(StorageValue.Map(entries));
+            return Ok(StorageValue::Map(entries));
         }
         if tag == 80 {
             let count = match self.count(self.nodes_left) { Ok(value) => value, Err(error) => { return Err(error); }, };
@@ -511,26 +511,26 @@ impl StorageReader {
                 fields = fields.push((name, value));
                 index = index + 1;
             }
-            return Ok(StorageValue.Record(fields));
+            return Ok(StorageValue::Record(fields));
         }
         if tag == 81 {
             let identity = match self.text() { Ok(value) => value, Err(error) => { return Err(error); }, };
             let value = match self.value(depth + 1) { Ok(value) => value, Err(error) => { return Err(error); }, };
-            return Ok(StorageValue.Nominal(identity, value));
+            return Ok(StorageValue::Nominal(identity, value));
         }
         if tag == 82 {
             let identity = match self.text() { Ok(value) => value, Err(error) => { return Err(error); }, };
             let name = match self.text() { Ok(value) => value, Err(error) => { return Err(error); }, };
             let fields = match self.values(depth + 1) { Ok(value) => value, Err(error) => { return Err(error); }, };
-            return Ok(StorageValue.Variant(identity, name, fields));
+            return Ok(StorageValue::Variant(identity, name, fields));
         }
         if tag == 83 {
             let label = match self.byte() { Ok(value) => value, Err(error) => { return Err(error); }, };
             let provenance = match self.blob() { Ok(value) => value, Err(error) => { return Err(error); }, };
             let inner = match self.value(depth + 1) { Ok(value) => value, Err(error) => { return Err(error); }, };
             if label > 3 { self.check_encoding = true; }
-            return Ok(StorageValue.Trust(label, provenance, inner));
+            return Ok(StorageValue::Trust(label, provenance, inner));
         }
-        return Err(StorageBinary.failure("invalid_encoding", "unknown storage value tag"));
+        return Err(StorageBinary::failure("invalid_encoding", "unknown storage value tag"));
     }
 }

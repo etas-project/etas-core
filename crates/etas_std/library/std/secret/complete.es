@@ -14,5 +14,5 @@ public type SecretValue<K> = { private handle: SecretHandle };
 // Read a redaction-safe secret value from the host secret provider.
 
 public flow read<K>(key: SecretKey<K>) -> SecretValue<K> ![Error<SecretError>] {
-    return perform std.effects.Secret.read<K>(key);
+    return perform std.effects.Secret::read<K>(key);
 }

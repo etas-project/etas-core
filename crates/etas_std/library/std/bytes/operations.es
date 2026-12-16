@@ -17,29 +17,29 @@ public flow slice<I ~ Index>(value: bytes, range: Range<I>) -> bytes ![Error<std
     var end = match range.end.to_usize() { Some(offset) => offset, None => usize.maximum() };
     if !range.include_start {
         if start >= value.length {
-            perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= start, length= value.length });
+            perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= start, length= value.length });
         }
         start = start + 1;
     }
     if range.include_end {
         if end >= value.length {
-            perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= end, length= value.length });
+            perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= end, length= value.length });
         }
         end = end + 1;
     }
     if start > end || end > value.length {
-        perform Error.raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= if start > end { start } else { end }, length= value.length });
+        perform Error::raise<std.runtime.error.IndexError>(std.runtime.error.IndexError { index= if start > end { start } else { end }, length= value.length });
     }
     return value[start, end);
 }
 public flow iter(value: bytes) -> Iter<u8> ![] { return value.iter(); }
 public flow concat(parts: Array<bytes>) -> bytes ![] {
-    var output = BytesBuilder.new();
+    var output = BytesBuilder::new();
     for part in parts { output.append(part); }
     return output.build();
 }
 public flow join(parts: Array<bytes>, separator: bytes) -> bytes ![] {
-    var output = BytesBuilder.new();
+    var output = BytesBuilder::new();
     var first = true;
     for part in parts {
         if !first { output.append(separator); }
@@ -69,7 +69,7 @@ public flow ends_with(value: bytes, suffix: bytes) -> bool ![] {
 type BytePattern = { private pattern: bytes, private fallback: Array<usize> };
 impl BytePattern {
     flow new(pattern: bytes) -> BytePattern ![] {
-        var fallback = Array.repeat(pattern.length, 0);
+        var fallback = Array::repeat(pattern.length, 0);
         var border: usize = 0;
         var offset: usize = 1;
         while offset < pattern.length {
@@ -105,15 +105,15 @@ impl BytePattern {
 }
 public flow find(value: bytes, pattern: bytes) -> Option<usize> ![] {
     if pattern.length == 0 { return Some(0); }
-    return BytePattern.new(pattern).search(value, false);
+    return BytePattern::new(pattern).search(value, false);
 }
 public flow rfind(value: bytes, pattern: bytes) -> Option<usize> ![] {
     if pattern.length == 0 { return Some(value.length); }
-    return BytePattern.new(pattern).search(value, true);
+    return BytePattern::new(pattern).search(value, true);
 }
 public flow contains(value: bytes, pattern: bytes) -> bool ![] {
     if pattern.length == 0 { return true; }
-    return BytePattern.new(pattern).search(value, false).is_some();
+    return BytePattern::new(pattern).search(value, false).is_some();
 }
 
 impl bytes {

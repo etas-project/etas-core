@@ -15,7 +15,7 @@ impl Map<K ~ Hash, V> {
     }
 
     flow __storage_build(entries: Array<(K, V)>) -> Map<K, V> ![] {
-        var result: Map<K, V> = Map.new();
+        var result: Map<K, V> = Map::new();
         for (key, value) in entries {
             result = result.insert(key, value);
         }
@@ -36,7 +36,7 @@ impl Set<T ~ Hash> {
     }
 
     flow __storage_build(values: Array<T>) -> Set<T> ![] {
-        var result: Set<T> = Set.new();
+        var result: Set<T> = Set::new();
         for value in values { result = result.insert(value); }
         return result;
     }

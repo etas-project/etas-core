@@ -2,18 +2,18 @@ module std.collections;
 
 impl Map<K ~ Hash, V> {
     public flow new() -> Map<K, V> ![] {
-        return Map { buckets= Array.repeat(8, []), slots= [], length= 0, base= Hasher.new() };
+        return Map { buckets= Array::repeat(8, []), slots= [], length= 0, base= Hasher::new() };
     }
     public flow with_hasher(base: Hasher) -> Map<K, V> ![] {
-        return Map { buckets= Array.repeat(8, []), slots= [], length= 0, base= base };
+        return Map { buckets= Array::repeat(8, []), slots= [], length= 0, base= base };
     }
     public flow from_entries(items: Iter<(K, V)>) -> Map<K, V> ![] {
-        var output: Map<K, V> = Map.new();
+        var output: Map<K, V> = Map::new();
         for (key, value) in items { output = output.insert(key, value); }
         return output;
     }
     public flow from_entries(items: List<(K, V)>) -> Map<K, V> ![] {
-        var output: Map<K, V> = Map.new();
+        var output: Map<K, V> = Map::new();
         for (key, value) in items { output = output.insert(key, value); }
         return output;
     }
@@ -44,10 +44,10 @@ impl Map<K ~ Hash, V> {
     // once with K's checked Hash and the original seed, even on a read-only map.
     flow read_index(self) -> Array<usize> ![] {
         let seed = self.base.finish();
-        let cached = ArrayStorage.cached_map_index(self.slots, seed);
+        let cached = ArrayStorage::cached_map_index(self.slots, seed);
         if cached.length != 0 { return cached; }
         let count = self.slots.length;
-        var index = Array.repeat(count + count, count);
+        var index = Array::repeat(count + count, count);
         var slot: usize = 0;
         for candidate in self.slots {
             match candidate {
@@ -62,7 +62,7 @@ impl Map<K ~ Hash, V> {
             };
             slot = slot + 1;
         }
-        ArrayStorage.remember_map_index(self.slots, seed, index);
+        ArrayStorage::remember_map_index(self.slots, seed, index);
         return index;
     }
     public flow get(self, key: K) -> Option<V> ![] {
@@ -77,7 +77,7 @@ impl Map<K ~ Hash, V> {
         return self.locate(key, hash).is_some();
     }
     flow reindexed(self, capacity: usize) -> Map<K, V> ![] {
-        var buckets: Array<List<usize>> = Array.repeat(capacity, []);
+        var buckets: Array<List<usize>> = Array::repeat(capacity, []);
         var slots: Array<Option<MapEntry<K, V>>> = [];
         for candidate in self.slots {
             match candidate {
@@ -126,7 +126,7 @@ impl Map<K ~ Hash, V> {
     }
     flow without_slot(self, slot: usize, hash: u64) -> Map<K, V> ![] {
         let length = self.length - 1;
-        if length == 0 { return Map { buckets= Array.repeat(8, []), slots= [], length= 0, base= self.base }; }
+        if length == 0 { return Map { buckets= Array::repeat(8, []), slots= [], length= 0, base= self.base }; }
         let bucket = usize { bits= hash.bits % self.buckets.length.bits };
         var chain: List<usize> = [];
         for candidate in self.buckets.get(bucket).unwrap() {
@@ -195,7 +195,7 @@ impl Map<K ~ Hash, V> {
         return self.iter().map((entry: (K, V)) => { let (_, value) = entry; return value; });
     }
     public flow clear(self) -> Map<K, V> ![] {
-        return Map { buckets= Array.repeat(8, []), slots= [], length= 0, base= self.base };
+        return Map { buckets= Array::repeat(8, []), slots= [], length= 0, base= self.base };
     }
     flow cursor(self, offset: usize) -> Iter<(K, V)> ![] {
         return Iter { next= () => {
@@ -216,15 +216,15 @@ impl Map<K ~ Hash, V> ~ Iterable<(K, V)> {
 }
 
 impl Set<T ~ Hash> {
-    public flow new() -> Set<T> ![] { return Set { values= Map.new() }; }
-    public flow with_hasher(base: Hasher) -> Set<T> ![] { return Set { values= Map.with_hasher(base) }; }
+    public flow new() -> Set<T> ![] { return Set { values= Map::new() }; }
+    public flow with_hasher(base: Hasher) -> Set<T> ![] { return Set { values= Map::with_hasher(base) }; }
     public flow from_iter(items: Iter<T>) -> Set<T> ![] {
-        var values: Map<T, unit> = Map.new();
+        var values: Map<T, unit> = Map::new();
         for value in items { values = values.insert(value, ()); }
         return Set { values= values };
     }
     public flow from_list(items: List<T>) -> Set<T> ![] {
-        var values: Map<T, unit> = Map.new();
+        var values: Map<T, unit> = Map::new();
         for value in items { values = values.insert(value, ()); }
         return Set { values= values };
     }
@@ -244,17 +244,17 @@ impl Set<T ~ Hash> {
         return Set { values= values };
     }
     public flow intersection(self, other: Set<T>) -> Set<T> ![] {
-        var values: Map<T, unit> = Map.with_hasher(self.values.base);
+        var values: Map<T, unit> = Map::with_hasher(self.values.base);
         for value in self { if other.contains(value) { values = values.insert(value, ()); } }
         return Set { values= values };
     }
     public flow difference(self, other: Set<T>) -> Set<T> ![] {
-        var values: Map<T, unit> = Map.with_hasher(self.values.base);
+        var values: Map<T, unit> = Map::with_hasher(self.values.base);
         for value in self { if !other.contains(value) { values = values.insert(value, ()); } }
         return Set { values= values };
     }
     public flow symmetric_difference(self, other: Set<T>) -> Set<T> ![] {
-        var values: Map<T, unit> = Map.with_hasher(self.values.base);
+        var values: Map<T, unit> = Map::with_hasher(self.values.base);
         for value in self { if !other.contains(value) { values = values.insert(value, ()); } }
         for value in other { if !self.contains(value) { values = values.insert(value, ()); } }
         return Set { values= values };

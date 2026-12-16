@@ -28,9 +28,9 @@ impl Rng {
 
     public flow next_u64(self) -> (Rng, u64) ![] {
         let state = (self.state.bits + 11400714819323198485) % 18446744073709551616;
-        let first = (Rng.xor(state, state / 1073741824) * 13787848793156543929) % 18446744073709551616;
-        let second = (Rng.xor(first, first / 134217728) * 10723151780598845931) % 18446744073709551616;
-        let output = Rng.xor(second, second / 2147483648);
+        let first = (Rng::xor(state, state / 1073741824) * 13787848793156543929) % 18446744073709551616;
+        let second = (Rng::xor(first, first / 134217728) * 10723151780598845931) % 18446744073709551616;
+        let output = Rng::xor(second, second / 2147483648);
         return (Rng { state= u64 { bits= state } }, u64 { bits= output });
     }
 
@@ -48,7 +48,7 @@ impl Rng {
     }
 
     public flow int_range<I ~ std.math.Integer>(self, lower: I, upper: I) -> Result<(Rng, I), RandomError> ![] {
-        if lower >= upper { return Err(RandomError.InvalidRange); }
+        if lower >= upper { return Err(RandomError::InvalidRange); }
         let all = (I { bits= 340282366920938463463374607431768211455 });
         let signed = all < (I { bits= 0 });
         let sign = all.bits / 2 + 1;
@@ -109,5 +109,5 @@ public flow secure_bytes(count: usize) -> bytes ![Error<RandomError>] {
     if count == 0 {
         return bytes { data= [] };
     }
-    return perform Random.entropy(count);
+    return perform Random::entropy(count);
 }

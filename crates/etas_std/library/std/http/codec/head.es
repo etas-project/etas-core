@@ -65,7 +65,7 @@ public flow decode_response_head_prefix(input: bytes, limit: usize) -> HttpDecod
 
 public flow decode_response_head_incremental(input: bytes, end_of_stream: bool)
     -> HttpDecodeStep<HttpWireResponseHead> ![] {
-    var decoder = HttpResponseHeadDecoder.new();
+    var decoder = HttpResponseHeadDecoder::new();
     return decoder.decode(input, end_of_stream);
 }
 

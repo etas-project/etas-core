@@ -73,7 +73,7 @@ public type Usage = {
 // latent tool/error/trace contract; transparent protocol records grant no authority.
 
 public flow step<C, O>(conversation: Conversation, schema: Schema<O>) -> StepResult<C, O> ![] {
-    return perform std.effects.Agentic.step<C, O>(conversation, schema);
+    return perform std.effects.Agentic::step<C, O>(conversation, schema);
 }
 
 /// Wrap the inference expression inside its owning agent method to return a provider failure to its caller.
@@ -84,10 +84,10 @@ public flow try_infer<T, effect E>(request: () -> T ![E]) -> Result<T, ModelFail
         }
         std.core.abort("inference attempt completed without a result")
     } with {
-        Error<BudgetExceeded>.raise(error) => {
+        Error<BudgetExceeded>::raise(error) => {
             match error.model_failure {
                 Some(failure) => { finish Err(failure); },
-                None() => { perform Error.raise<BudgetExceeded>(error); },
+                None() => { perform Error::raise<BudgetExceeded>(error); },
             }
         }
     };

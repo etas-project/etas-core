@@ -34,14 +34,14 @@ impl Blake3 {
     flow round(state: Blake3Words, message: Blake3Words) -> Blake3Words ![] {
         let (v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) = state;
         let (m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15) = message;
-        let (c0, c4, c8, c12) = Blake3.mix(v0, v4, v8, v12, m0, m1);
-        let (c1, c5, c9, c13) = Blake3.mix(v1, v5, v9, v13, m2, m3);
-        let (c2, c6, c10, c14) = Blake3.mix(v2, v6, v10, v14, m4, m5);
-        let (c3, c7, c11, c15) = Blake3.mix(v3, v7, v11, v15, m6, m7);
-        let (d0, d5, d10, d15) = Blake3.mix(c0, c5, c10, c15, m8, m9);
-        let (d1, d6, d11, d12) = Blake3.mix(c1, c6, c11, c12, m10, m11);
-        let (d2, d7, d8, d13) = Blake3.mix(c2, c7, c8, c13, m12, m13);
-        let (d3, d4, d9, d14) = Blake3.mix(c3, c4, c9, c14, m14, m15);
+        let (c0, c4, c8, c12) = Blake3::mix(v0, v4, v8, v12, m0, m1);
+        let (c1, c5, c9, c13) = Blake3::mix(v1, v5, v9, v13, m2, m3);
+        let (c2, c6, c10, c14) = Blake3::mix(v2, v6, v10, v14, m4, m5);
+        let (c3, c7, c11, c15) = Blake3::mix(v3, v7, v11, v15, m6, m7);
+        let (d0, d5, d10, d15) = Blake3::mix(c0, c5, c10, c15, m8, m9);
+        let (d1, d6, d11, d12) = Blake3::mix(c1, c6, c11, c12, m10, m11);
+        let (d2, d7, d8, d13) = Blake3::mix(c2, c7, c8, c13, m12, m13);
+        let (d3, d4, d9, d14) = Blake3::mix(c3, c4, c9, c14, m14, m15);
         return (d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15);
     }
 
@@ -65,11 +65,11 @@ impl Blake3 {
         );
         var remaining: usize = 7;
         while remaining > 1 {
-            state = Blake3.round(state, message);
-            message = Blake3.permute(message);
+            state = Blake3::round(state, message);
+            message = Blake3::permute(message);
             remaining = remaining - 1;
         }
-        let (v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) = Blake3.round(state, message);
+        let (v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) = Blake3::round(state, message);
         return [v0 ^ v8, v1 ^ v9, v2 ^ v10, v3 ^ v11, v4 ^ v12, v5 ^ v13, v6 ^ v14, v7 ^ v15];
     }
 
@@ -82,14 +82,14 @@ impl Blake3 {
 
     flow full_block(input: bytes, offset: usize) -> Array<u128> ![Error<std.runtime.error.IndexError>] {
         return [
-            Blake3.word(input, offset), Blake3.word(input, offset + 4),
-            Blake3.word(input, offset + 8), Blake3.word(input, offset + 12),
-            Blake3.word(input, offset + 16), Blake3.word(input, offset + 20),
-            Blake3.word(input, offset + 24), Blake3.word(input, offset + 28),
-            Blake3.word(input, offset + 32), Blake3.word(input, offset + 36),
-            Blake3.word(input, offset + 40), Blake3.word(input, offset + 44),
-            Blake3.word(input, offset + 48), Blake3.word(input, offset + 52),
-            Blake3.word(input, offset + 56), Blake3.word(input, offset + 60),
+            Blake3::word(input, offset), Blake3::word(input, offset + 4),
+            Blake3::word(input, offset + 8), Blake3::word(input, offset + 12),
+            Blake3::word(input, offset + 16), Blake3::word(input, offset + 20),
+            Blake3::word(input, offset + 24), Blake3::word(input, offset + 28),
+            Blake3::word(input, offset + 32), Blake3::word(input, offset + 36),
+            Blake3::word(input, offset + 40), Blake3::word(input, offset + 44),
+            Blake3::word(input, offset + 48), Blake3::word(input, offset + 52),
+            Blake3::word(input, offset + 56), Blake3::word(input, offset + 60),
         ];
     }
 
@@ -98,7 +98,7 @@ impl Blake3 {
         var index = offset;
         let end = offset + length;
         while end - index >= 4 {
-            words = words.push(Blake3.word(input, index));
+            words = words.push(Blake3::word(input, index));
             index = index + 4;
         }
         if index < end {
@@ -115,10 +115,10 @@ impl Blake3 {
         var chaining = key;
         var i: usize = 0;
         while i < count {
-            let words = Blake3.full_block(input, offset + i * 64);
+            let words = Blake3::full_block(input, offset + i * 64);
             let block_flags = flags + if i == 0 { 1 } else { 0 };
             let last: u128 = if i + 1 == count { 1 } else { 0 };
-            chaining = Blake3.compress(chaining, words, counter, 64, block_flags + last * end_flags);
+            chaining = Blake3::compress(chaining, words, counter, 64, block_flags + last * end_flags);
             i = i + 1;
         }
         return chaining;
@@ -127,32 +127,32 @@ impl Blake3 {
     flow chunk(input: bytes, offset: usize, length: usize, counter: u128, key: Array<u128>, flags: u128, root: u128) -> Array<u128> ![Error<std.runtime.error.IndexError>] {
         let count = length / 64;
         if length > 0 && length % 64 == 0 {
-            return Blake3.full_blocks(input, offset, count, counter, key, flags, 2 + root);
+            return Blake3::full_blocks(input, offset, count, counter, key, flags, 2 + root);
         }
-        let chaining = Blake3.full_blocks(input, offset, count, counter, key, flags, 0);
+        let chaining = Blake3::full_blocks(input, offset, count, counter, key, flags, 0);
         let consumed = count * 64;
         let last = length - consumed;
-        let words = Blake3.block(input, offset + consumed, last);
+        let words = Blake3::block(input, offset + consumed, last);
         let start: u128 = if count == 0 { 1 } else { 0 };
-        return Blake3.compress(chaining, words, counter, last.bits, flags + start + 2 + root);
+        return Blake3::compress(chaining, words, counter, last.bits, flags + start + 2 + root);
     }
 
     // Split at the largest power-of-two subtree strictly smaller than the input.
     // Only the final compression receives ROOT, including a single-chunk root.
     flow subtree(input: bytes, offset: usize, length: usize, counter: u128, key: Array<u128>, flags: u128, root: u128) -> Array<u128> ![Error<std.runtime.error.IndexError>] {
         if length == 1024 {
-            return Blake3.full_blocks(input, offset, 16, counter, key, flags, 2 + root);
+            return Blake3::full_blocks(input, offset, 16, counter, key, flags, 2 + root);
         }
         if length < 1024 {
-            return Blake3.chunk(input, offset, length, counter, key, flags, root);
+            return Blake3::chunk(input, offset, length, counter, key, flags, root);
         }
         var left_length: usize = 1024;
         let half = (length - 1) / 2;
         while left_length <= half { left_length = left_length + left_length; }
-        let left = Blake3.subtree(input, offset, left_length, counter, key, flags, 0);
+        let left = Blake3::subtree(input, offset, left_length, counter, key, flags, 0);
         let right_counter = counter + (left_length / 1024).bits;
-        let right = Blake3.subtree(input, offset + left_length, length - left_length, right_counter, key, flags, 0);
-        return Blake3.compress(key, left + right, 0, 64, flags + 4 + root);
+        let right = Blake3::subtree(input, offset + left_length, length - left_length, right_counter, key, flags, 0);
+        return Blake3::compress(key, left + right, 0, 64, flags + 4 + root);
     }
 
     flow encode_words(chaining: Array<u128>) -> bytes ![Error<std.runtime.error.IndexError>] {
@@ -170,23 +170,23 @@ impl Blake3 {
     }
 
     flow hash_internal(input: bytes, key: Array<u128>, flags: u128) -> bytes ![Error<std.runtime.error.IndexError>] {
-        let chaining = Blake3.subtree(input, 0, input.length, 0, key, flags, 8);
-        return Blake3.encode_words(chaining);
+        let chaining = Blake3::subtree(input, 0, input.length, 0, key, flags, 8);
+        return Blake3::encode_words(chaining);
     }
 
     public flow hash(input: bytes) -> Digest ![] {
-        return Blake3.hash_internal(input, BLAKE3_IV, 0)?.unwrap();
+        return Blake3::hash_internal(input, BLAKE3_IV, 0)?.unwrap();
     }
 
     public flow derive_key(context: string, input: bytes) -> Digest ![] {
-        let context_key = Blake3.hash_internal(context.utf8, BLAKE3_IV, 32)?.unwrap();
-        let words = Blake3.block(context_key, 0, 32)?.unwrap();
+        let context_key = Blake3::hash_internal(context.utf8, BLAKE3_IV, 32)?.unwrap();
+        let words = Blake3::block(context_key, 0, 32)?.unwrap();
         var key: Array<u128> = [];
         var index: usize = 0;
         while index < 8 {
             key = key.push(words.get(index).unwrap());
             index = index + 1;
         }
-        return Blake3.hash_internal(input, key, 64)?.unwrap();
+        return Blake3::hash_internal(input, key, 64)?.unwrap();
     }
 }

@@ -1,7 +1,7 @@
 module std.collections;
 
 public flow group_by<T, K ~ Hash, effect E>(items: Iter<T>, key: (T) -> K ![E]) -> Map<K, Array<T>> ![E] {
-    var groups: Map<K, Array<T>> = Map.new();
+    var groups: Map<K, Array<T>> = Map::new();
     for value in items {
         let name = key(value);
         groups = groups.update(name, (old: Option<Array<T>>) => Some(match old {
@@ -11,7 +11,7 @@ public flow group_by<T, K ~ Hash, effect E>(items: Iter<T>, key: (T) -> K ![E]) 
     return groups;
 }
 public flow count_by<T, K ~ Hash, effect E>(items: Iter<T>, key: (T) -> K ![E]) -> Map<K, usize> ![E] {
-    var counts: Map<K, usize> = Map.new();
+    var counts: Map<K, usize> = Map::new();
     for value in items {
         let name = key(value);
         counts = counts.update(name, (old: Option<usize>) => Some(old.unwrap_or(0) + 1));
@@ -19,7 +19,7 @@ public flow count_by<T, K ~ Hash, effect E>(items: Iter<T>, key: (T) -> K ![E]) 
     return counts;
 }
 public flow frequencies<T ~ Hash>(items: Iter<T>) -> Map<T, usize> ![] {
-    var counts: Map<T, usize> = Map.new();
+    var counts: Map<T, usize> = Map::new();
     for value in items {
         counts = counts.update(value, (old: Option<usize>) => Some(old.unwrap_or(0) + 1));
     }
@@ -52,7 +52,7 @@ impl AdjacentGroups<T, K ~ Eq> {
             var cursor = items;
             while true {
                 match (cursor.next)() {
-                    None => { return Some(((name, group), Iter.empty())); },
+                    None => { return Some(((name, group), Iter::empty())); },
                     Some((value, tail)) => {
                         let next_name = (self.key)(value);
                         if next_name != name {
@@ -101,7 +101,7 @@ public flow dedup_by_key<T, K ~ Eq>(values: Array<T>, key: (T) -> K ![]) -> Arra
 }
 public flow unique<T ~ Hash>(values: Array<T>) -> Array<T> ![] {
     var output: Array<T> = [];
-    var seen: Set<T> = Set.new();
+    var seen: Set<T> = Set::new();
     for value in values {
         let next = seen.insert(value);
         if next.len() != seen.len() { output = output.push(value); }
@@ -111,7 +111,7 @@ public flow unique<T ~ Hash>(values: Array<T>) -> Array<T> ![] {
 }
 public flow unique_by_key<T, K ~ Hash>(values: Array<T>, key: (T) -> K ![]) -> Array<T> ![] {
     var output: Array<T> = [];
-    var seen: Set<K> = Set.new();
+    var seen: Set<K> = Set::new();
     for value in values {
         let current = key(value);
         let next = seen.insert(current);

@@ -15,14 +15,14 @@ impl LeaseScope {
 }
 
 public flow with_lease<R, effect E>(config: SessionConfig, body: (SessionLease) -> R ![E]) -> R ![E, Error<StorageError>] {
-    let report = LeaseScope.enter(() => {
-        let lease = perform std.effects.Session.acquire(config);
+    let report = LeaseScope::enter(() => {
+        let lease = perform std.effects.Session::acquire(config);
         return body(lease);
     }, current => {
-        perform std.effects.Session.release(current);
+        perform std.effects.Session::release(current);
     });
     if !report.failures.is_empty() {
-        perform Error.raise<StorageError>(StorageError {
+        perform Error::raise<StorageError>(StorageError {
             code = "lease_cleanup_failed",
             message = "session lease cleanup failed",
             operation = None,
@@ -32,6 +32,6 @@ public flow with_lease<R, effect E>(config: SessionConfig, body: (SessionLease) 
 }
 
 public flow handoff<R, effect E>(lease: SessionLease, next: (SessionLease) -> R ![E]) -> R ![E, Error<StorageError>] {
-    let successor = perform std.effects.Session.handoff(lease);
+    let successor = perform std.effects.Session::handoff(lease);
     return next(successor);
 }

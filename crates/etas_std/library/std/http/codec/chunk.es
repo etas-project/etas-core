@@ -9,7 +9,7 @@ type ChunkLine = { private offset: usize, private size: u64, private state: Chun
 
 impl ChunkLine {
     flow new() -> ChunkLine ![] {
-        return ChunkLine { offset= 0, size= 0, state= ChunkGrammar.Digits };
+        return ChunkLine { offset= 0, size= 0, state= ChunkGrammar::Digits };
     }
 
     // The offset is relative to the size line, including for a fragmented extension.
@@ -18,7 +18,7 @@ impl ChunkLine {
             let byte = line.byte(self.offset);
             let space = byte == 32 || byte == 9;
             match self.state {
-                ChunkGrammar.Digits => {
+                ChunkGrammar::Digits => {
                     let digit: u64 = if byte >= 48 && byte <= 57 { u64 { bits= byte.bits - 48 } }
                         else if byte >= 65 && byte <= 70 { u64 { bits= byte.bits - 55 } }
                         else if byte >= 97 && byte <= 102 { u64 { bits= byte.bits - 87 } }
@@ -26,7 +26,7 @@ impl ChunkLine {
                             if self.offset == 0 {
                                 return Malformed(HttpDecodeFailure { kind= InvalidChunkSize, offset= 0 });
                             }
-                            self.state = ChunkGrammar.AfterSize;
+                            self.state = ChunkGrammar::AfterSize;
                             continue;
                         };
                     if self.size > 1152921504606846975 {
@@ -34,40 +34,40 @@ impl ChunkLine {
                     }
                     self.size = self.size * 16 + digit;
                 },
-                ChunkGrammar.BeforeName => {
+                ChunkGrammar::BeforeName => {
                     if !space {
                         if !byte.is_http_token() { break; }
-                        self.state = ChunkGrammar.Name;
+                        self.state = ChunkGrammar::Name;
                     }
                 },
-                ChunkGrammar.Name => {
-                    if !byte.is_http_token() { self.state = ChunkGrammar.AfterName; continue; }
+                ChunkGrammar::Name => {
+                    if !byte.is_http_token() { self.state = ChunkGrammar::AfterName; continue; }
                 },
-                ChunkGrammar.AfterName => {
-                    if byte == 61 { self.state = ChunkGrammar.BeforeValue; }
-                    else if byte == 59 { self.state = ChunkGrammar.BeforeName; }
+                ChunkGrammar::AfterName => {
+                    if byte == 61 { self.state = ChunkGrammar::BeforeValue; }
+                    else if byte == 59 { self.state = ChunkGrammar::BeforeName; }
                     else if !space { break; }
                 },
-                ChunkGrammar.BeforeValue => {
-                    if byte == 34 { self.state = ChunkGrammar.Quoted; }
-                    else if byte.is_http_token() { self.state = ChunkGrammar.TokenValue; }
+                ChunkGrammar::BeforeValue => {
+                    if byte == 34 { self.state = ChunkGrammar::Quoted; }
+                    else if byte.is_http_token() { self.state = ChunkGrammar::TokenValue; }
                     else if !space { break; }
                 },
-                ChunkGrammar.TokenValue => {
-                    if !byte.is_http_token() { self.state = ChunkGrammar.AfterSize; continue; }
+                ChunkGrammar::TokenValue => {
+                    if !byte.is_http_token() { self.state = ChunkGrammar::AfterSize; continue; }
                 },
-                ChunkGrammar.Quoted => {
-                    if byte == 34 { self.state = ChunkGrammar.AfterValue; }
-                    else if byte == 92 { self.state = ChunkGrammar.Escape; }
+                ChunkGrammar::Quoted => {
+                    if byte == 34 { self.state = ChunkGrammar::AfterValue; }
+                    else if byte == 92 { self.state = ChunkGrammar::Escape; }
                     else if byte != 9 && (byte < 32 || byte == 127) { break; }
                 },
-                ChunkGrammar.Escape => {
+                ChunkGrammar::Escape => {
                     if byte != 9 && (byte < 32 || byte == 127) { break; }
-                    self.state = ChunkGrammar.Quoted;
+                    self.state = ChunkGrammar::Quoted;
                 },
-                ChunkGrammar.AfterValue => { self.state = ChunkGrammar.AfterSize; continue; },
-                ChunkGrammar.AfterSize => {
-                    if byte == 59 { self.state = ChunkGrammar.BeforeName; }
+                ChunkGrammar::AfterValue => { self.state = ChunkGrammar::AfterSize; continue; },
+                ChunkGrammar::AfterSize => {
+                    if byte == 59 { self.state = ChunkGrammar::BeforeName; }
                     else if !space { break; }
                 },
             };
@@ -79,10 +79,10 @@ impl ChunkLine {
         if !complete { return NeedMore; }
         if self.offset == 0 { return Malformed(HttpDecodeFailure { kind= InvalidChunkSize, offset= 0 }); }
         return match self.state {
-            ChunkGrammar.Digits => Complete(self.size, 0),
-            ChunkGrammar.Name => Complete(self.size, 0),
-            ChunkGrammar.TokenValue => Complete(self.size, 0),
-            ChunkGrammar.AfterValue => Complete(self.size, 0),
+            ChunkGrammar::Digits => Complete(self.size, 0),
+            ChunkGrammar::Name => Complete(self.size, 0),
+            ChunkGrammar::TokenValue => Complete(self.size, 0),
+            ChunkGrammar::AfterValue => Complete(self.size, 0),
             _ => Malformed(HttpDecodeFailure { kind= InvalidChunkExtension, offset= self.offset }),
         };
     }
@@ -96,7 +96,7 @@ public flow decode_chunk_size_line_prefix(input: bytes, limit: usize) -> HttpDec
         Malformed(failure) => { return Malformed(failure); },
         NeedMore => (WireView { input= input, begin= 0, end= end }.partial(), 0, false),
     };
-    var parser = ChunkLine.new();
+    var parser = ChunkLine::new();
     return match parser.parse(line, complete) {
         Complete(size, _) => Complete(size, consumed),
         Malformed(failure) => Malformed(failure),
