@@ -33,12 +33,12 @@ flow main(args: Array<string>) -> i32 ![] {
     std.core.assert(generic_key(item) == item);
     let other = generic(Item { name= "second", value= [1, 2, 3] });
     std.core.assert(other.value == [1, 2, 3]);
-    let tree: Tree<i32> = Tree.Branch([Tree.Leaf(1), Tree.Branch([Tree.Leaf(2)])]);
+    let tree: Tree<i32> = Tree::Branch([Tree::Leaf(1), Tree::Branch([Tree::Leaf(2)])]);
     std.core.assert(key(tree) == tree);
     let source: Array<i32> = [0, 1, 2, 3];
     let view: Slice<i32> = admitted(source[1, 3)?.unwrap());
     std.core.assert(view.to_array() == [1, 2]);
-    let hasher = Hasher.new(7).write("source metadata".utf8);
+    let hasher = Hasher::new(7).write("source metadata".utf8);
     std.core.assert(admitted(hasher).finish() == hasher.finish());
     let query: MemoryQuery<i32> = admitted(MemoryQuery {
         language= "demo",

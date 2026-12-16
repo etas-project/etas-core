@@ -9,11 +9,11 @@ let Region = std.memory.region<Schema>(stable_id= "storage-store-example", store
 flow main(args: Array<string>) -> i32 ![Error<StorageError>] {
     let key: u128 = 340282366920938463463374607431768211455;
     let sample = Sample { serial= key, reading= f32 { bits= 2143289345 }, labels= ["binary", "source"] };
-    let store = Region.Samples;
-    let intent = store.prepare_put(key, sample, WriteCondition.Any);
+    let store = Region::Samples;
+    let intent = store.prepare_put(key, sample, WriteCondition::Any);
     let operation = intent.operation_ref();
     let receipt = match intent.commit() {
-        WriteOutcome.Committed(receipt) => receipt,
+        WriteOutcome::Committed(receipt) => receipt,
         _ => std.core.abort("expected a committed example write"),
     };
     std.core.assert(receipt.operation == operation);
@@ -24,7 +24,7 @@ flow main(args: Array<string>) -> i32 ![Error<StorageError>] {
     std.core.assert(restored.reading.bits == 2143289345);
     std.core.assert(restored.labels == ["binary", "source"]);
     let recovered = match store.reconcile(operation) {
-        ReconcileResult.Found(ConfirmedOutcome.Committed(value)) => value,
+        ReconcileResult::Found(ConfirmedOutcome::Committed(value)) => value,
         _ => std.core.abort("expected retained receipt evidence"),
     };
     std.core.assert(recovered.operation == receipt.operation);

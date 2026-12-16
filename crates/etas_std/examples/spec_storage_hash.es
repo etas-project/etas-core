@@ -17,7 +17,7 @@ type Counter = { count: usize };
 
 impl Counter {
     flow roundtrip(var self) -> unit ![] {
-        let initial: Map<Key, string> = Map.new();
+        let initial: Map<Key, string> = Map::new();
         let values = initial.insert(Key { value= 7 }, "seven");
         let codec = std.memory.codec<Map<Key, string>>();
         let encoded = match (codec.encode)(values) {

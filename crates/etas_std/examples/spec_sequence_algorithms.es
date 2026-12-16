@@ -9,7 +9,7 @@ import std.collections.{Iterable, Iter, RandomAccess, binary_search, binary_sear
 type Evens = { count: usize };
 impl Evens ~ Iterable<usize> {
     public flow iter(self) -> Iter<usize> ![] {
-        return Iter.init(self.count, (i: usize) => i * 2);
+        return Iter::init(self.count, (i: usize) => i * 2);
     }
 }
 impl Evens ~ RandomAccess<usize> {
@@ -48,12 +48,12 @@ public flow main(args: Array<string>) -> i32 {
     std.core.assert(merged.collect() == merge_by(left, right, by_key));
 
     // A consumer of the first match must never request the remaining input.
-    let prefix = Iter.init(1000000, (i: usize) => {
+    let prefix = Iter::init(1000000, (i: usize) => {
         std.core.assert(i < 2);
         return i;
     });
     std.core.assert(find_sequence(prefix, [0, 1]) == Some(0));
-    std.core.assert(merge(prefix, Iter.once(8)).take(1).collect() == [0]);
+    std.core.assert(merge(prefix, Iter::once(8)).take(1).collect() == [0]);
 
     let values: List<i32> = 1 :: 1 :: 1 :: 1 :: [];
     std.core.assert(starts_with(values.iter(), [1, 1]));

@@ -9,12 +9,12 @@ flow main(args: Array<string>) -> i32 ![] {
     let result = handle {
         std.resource.scope(() => {
             let child = std.task.start(() => {
-                perform Probe.tick(7);
+                perform Probe::tick(7);
             });
             return 42;
         })?
     } with {
-        Probe.tick(value) => {
+        Probe::tick(value) => {
             total = total + value;
             resume ();
         }

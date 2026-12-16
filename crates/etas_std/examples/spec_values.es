@@ -2,7 +2,7 @@ import std.random.Rng;
 import std.runtime.time.{Duration, Time};
 
 flow main(args: Array<string>) -> i32 ![] {
-    let initial = Rng.new(0);
+    let initial = Rng::new(0);
     let (first, a) = initial.next_u64();
     let (second, b) = first.next_u64();
     let (_, c) = second.next_u64();
@@ -18,7 +18,7 @@ flow main(args: Array<string>) -> i32 ![] {
     let input: Array<i32> = [1, 2, 3, 4, 5];
     let (_, shuffled) = initial.shuffle(input);
     std.core.assert(std.collections.sort(shuffled) == input);
-    let delay = Duration.from_seconds(2).unwrap().checked_add(Duration.from_millis(250)).unwrap();
+    let delay = Duration::from_seconds(2).unwrap().checked_add(Duration::from_millis(250)).unwrap();
     std.core.assert(delay.as_millis() == 2250);
     let before = Time { unix_millis= -1000 };
     let after = before.checked_add(delay).unwrap();

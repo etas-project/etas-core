@@ -3,14 +3,14 @@ import std.text.TextBuilder;
 flow main(args: Array<string>) -> i32 ![] {
     let values: Array<i32> = [5, 1, 4, 2, 3];
     let selected = values.iter().filter((value: i32) => value % 2 == 1).map((value: i32) => value * 10).to_array();
-    let initial: Map<string, i32> = Map.new();
+    let initial: Map<string, i32> = Map::new();
     let replaced = initial.insert("beta", 2).insert("alpha", 1).insert("beta", 20);
     let keys = replaced.keys().to_array();
     let compare = (left: i32, right: i32) => left.compare(right);
-    let first: OrderedSet<i32> = OrderedSet.new(compare);
-    let second: OrderedSet<i32> = OrderedSet.new(compare);
+    let first: OrderedSet<i32> = OrderedSet::new(compare);
+    let second: OrderedSet<i32> = OrderedSet::new(compare);
     let merged = first.insert(3).insert(1).union(second.insert(2).insert(3))?.unwrap().iter().to_array();
-    var builder = TextBuilder.new();
+    var builder = TextBuilder::new();
     builder.append("Etas");
     let saved = builder;
     builder.append(" std");
