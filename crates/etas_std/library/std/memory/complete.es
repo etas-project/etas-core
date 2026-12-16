@@ -1,8 +1,8 @@
 module std.memory;
 
-public import std.memory.WriteCondition::Any;
-public import std.memory.WriteCondition::Exists;
-public import std.memory.WriteCondition::Missing;
+public import std.memory.WriteCondition.Any;
+public import std.memory.WriteCondition.Exists;
+public import std.memory.WriteCondition.Missing;
 
 
 // Closed storage outcome.

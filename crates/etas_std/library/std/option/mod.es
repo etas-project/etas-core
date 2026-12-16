@@ -1,8 +1,8 @@
 module std.option;
 
 import std.core.abort;
-public import std.option.Option::Some;
-public import std.option.Option::None;
+public import std.option.Option.Some;
+public import std.option.Option.None;
 
 
 public enum Option<T> { Some(T), None, }

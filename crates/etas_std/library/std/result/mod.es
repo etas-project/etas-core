@@ -1,8 +1,8 @@
 module std.result;
 
 import std.core.abort;
-public import std.result.Result::Ok;
-public import std.result.Result::Err;
+public import std.result.Result.Ok;
+public import std.result.Result.Err;
 public enum Result<T, E> { Ok(T), Err(E), }
 
 impl Result<T, E> {
