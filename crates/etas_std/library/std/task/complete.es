@@ -47,17 +47,23 @@ impl Scope {
     }
 }
 
+// Each admitted root contributes one completion. Once the tuple reaches
+// its cap, consume one such event per additional start, in completion order.
+// Await in source order only after the last root has been admitted.
 public flow join<A, B, effect E>(jobs: (() -> A ![E], () -> B ![E]), limits: Array<Limit> = [])
     -> (A, B) ![E] {
     let (job_a, job_b) = jobs;
-    let width = if limits.length == 0 { 2 } else { Scope.concurrency(limits, 2) };
+    if limits.length != 0 {
+        let width = Scope.concurrency(limits, 2);
+        if width < 2 {
+            return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+                let value_a = await(start(job_a));
+                return (value_a, await(start(job_b)));
+            });
+        }
+    }
     return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         let task_a = start(job_a);
-        if width == 1 {
-            let value_a = await(task_a);
-            let task_b = start(job_b);
-            return (value_a, await(task_b));
-        }
         let task_b = start(job_b);
         return (await(task_a), await(task_b));
     });
@@ -66,22 +72,30 @@ public flow join<A, B, effect E>(jobs: (() -> A ![E], () -> B ![E]), limits: Arr
 public flow join<A, B, C, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C ![E]), limits: Array<Limit> = [])
     -> (A, B, C) ![E] {
     let (job_a, job_b, job_c) = jobs;
-    let width = if limits.length == 0 { 3 } else { Scope.concurrency(limits, 3) };
+    if limits.length != 0 {
+        let width = Scope.concurrency(limits, 3);
+        if width < 3 {
+            return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+                let task_a = start(() => job_a());
+                if width <= 1 {
+                    while true {
+                        let root = scheduler.next_completion().task;
+                        if root == task_a.id { break; }
+                    }
+                }
+                let task_b = start(() => job_b());
+                while true {
+                    let root = scheduler.next_completion().task;
+                    if root == task_a.id || root == task_b.id { break; }
+                }
+                let task_c = start(job_c);
+                return (await(task_a), await(task_b), await(task_c));
+            });
+        }
+    }
     return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         let task_a = start(job_a);
-        if width == 1 {
-            let value_a = await(task_a);
-            let task_b = start(job_b);
-            let value_b = await(task_b);
-            let task_c = start(job_c);
-            return (value_a, value_b, await(task_c));
-        }
         let task_b = start(job_b);
-        if width == 2 {
-            let value_a = await(task_a);
-            let task_c = start(job_c);
-            return (value_a, await(task_b), await(task_c));
-        }
         let task_c = start(job_c);
         return (await(task_a), await(task_b), await(task_c));
     });
@@ -90,32 +104,38 @@ public flow join<A, B, C, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C !
 public flow join<A, B, C, D, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C ![E], () -> D ![E]), limits: Array<Limit> = [])
     -> (A, B, C, D) ![E] {
     let (job_a, job_b, job_c, job_d) = jobs;
-    let width = if limits.length == 0 { 4 } else { Scope.concurrency(limits, 4) };
+    if limits.length != 0 {
+        let width = Scope.concurrency(limits, 4);
+        if width < 4 {
+            return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+                let task_a = start(() => job_a());
+                if width <= 1 {
+                    while true {
+                        let root = scheduler.next_completion().task;
+                        if root == task_a.id { break; }
+                    }
+                }
+                let task_b = start(() => job_b());
+                if width <= 2 {
+                    while true {
+                        let root = scheduler.next_completion().task;
+                        if root == task_a.id || root == task_b.id { break; }
+                    }
+                }
+                let task_c = start(() => job_c());
+                while true {
+                    let root = scheduler.next_completion().task;
+                    if root == task_a.id || root == task_b.id || root == task_c.id { break; }
+                }
+                let task_d = start(job_d);
+                return (await(task_a), await(task_b), await(task_c), await(task_d));
+            });
+        }
+    }
     return Scope.inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         let task_a = start(job_a);
-        if width == 1 {
-            let value_a = await(task_a);
-            let task_b = start(job_b);
-            let value_b = await(task_b);
-            let task_c = start(job_c);
-            let value_c = await(task_c);
-            let task_d = start(job_d);
-            return (value_a, value_b, value_c, await(task_d));
-        }
         let task_b = start(job_b);
-        if width == 2 {
-            let value_a = await(task_a);
-            let task_c = start(job_c);
-            let value_b = await(task_b);
-            let task_d = start(job_d);
-            return (value_a, value_b, await(task_c), await(task_d));
-        }
         let task_c = start(job_c);
-        if width == 3 {
-            let value_a = await(task_a);
-            let task_d = start(job_d);
-            return (value_a, await(task_b), await(task_c), await(task_d));
-        }
         let task_d = start(job_d);
         return (await(task_a), await(task_b), await(task_c), await(task_d));
     });
