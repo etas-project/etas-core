@@ -10,7 +10,6 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
             StdDecl::Type(declaration.clone()),
             "Closed storage outcome.",
         );
-        builder.prelude(name, owner);
         let operation = StdType::Named("std.memory.StorageOperationRef".into());
         let variants = if name == "ReconcileResult" {
             vec![

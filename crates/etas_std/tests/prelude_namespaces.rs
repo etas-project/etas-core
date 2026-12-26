@@ -4,36 +4,23 @@ use etas_std::{
 };
 
 #[test]
-fn prelude_preserves_the_secret_type_and_effect() {
+fn prelude_only_exports_the_secret_effect() {
     let registry = standard_registry();
-    let secrets = registry
-        .prelude()
-        .symbols()
-        .filter(|binding| binding.name == "Secret")
-        .map(|binding| {
-            registry
-                .symbol(binding.id)
-                .expect("registered prelude symbol")
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(secrets.len(), 2, "{secrets:?}");
-    assert!(
-        secrets
-            .iter()
-            .any(|symbol| symbol.kind == StdSymbolKind::Type)
-    );
-    assert!(
-        secrets
-            .iter()
-            .any(|symbol| symbol.kind == StdSymbolKind::Effect)
-    );
-    assert!(registry.lookup_prelude("Secret").is_none());
     assert_eq!(
+        registry.lookup_prelude("Secret").unwrap().kind,
+        StdSymbolKind::Effect
+    );
+    assert!(
         registry
             .lookup_prelude_in_namespace("Secret", StdNamespace::Type)
+            .is_none()
+    );
+    assert_eq!(
+        registry
+            .lookup_qualified(&["std", "security", "trust", "Secret"])
             .unwrap()
-            .qualified_path,
-        ["std", "security", "trust", "Secret"],
+            .kind,
+        StdSymbolKind::Type
     );
     assert_eq!(
         registry
@@ -42,6 +29,27 @@ fn prelude_preserves_the_secret_type_and_effect() {
             .qualified_path,
         ["std", "effects", "Secret"],
     );
+}
+
+#[test]
+fn standard_prelude_matches_the_language_inventory() {
+    let registry = standard_registry();
+    let mut actual = registry
+        .prelude()
+        .symbols()
+        .map(|binding| binding.name.as_str())
+        .collect::<Vec<_>>();
+    let mut expected = "
+        bool bytes char f32 f64 i128 i16 i32 i64 i8 isize never string u128 u16 u32 u64 u8 unit usize
+        Option Some None Result Ok Err Array List Map Set Range Slice Iter Index assert abort
+        Active Autonomous Prompt PromptEncode Message Schema Trusted Untrusted Public Sanitized
+        Agentic Network FileIO Command Memory Secret Time Human Error Approval Console Inject Async
+        Limit Iterations Tokens ContextTokens Cost WallTime Attempts Concurrency
+        join try_join collect race map_concurrent map_concurrent_collect BudgetExceeded IndexError IOError
+    ".split_whitespace().collect::<Vec<_>>();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
 }
 
 #[test]

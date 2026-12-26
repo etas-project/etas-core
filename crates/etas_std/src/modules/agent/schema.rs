@@ -28,6 +28,8 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             StdDecl::Type(decl),
             "Agent schema support declaration.",
         );
-        builder.prelude(name, symbol);
+        if name == "Schema" {
+            builder.prelude(name, symbol);
+        }
     }
 }

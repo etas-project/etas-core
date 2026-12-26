@@ -141,24 +141,16 @@ fn register_combinators(builder: &mut StdRegistryBuilder, module: crate::StdModu
     let join = register_flow(
         builder,
         module,
-        join_tuple_decl(&["A", "B"]),
+        tuple_decl("join", &["A", "B"]),
         intrinsic::task::JOIN_TUPLE,
         StdTaskIntrinsic::JoinTuple,
         IntrinsicDispatch::Runtime,
         &["std", "task", "join"],
         "Run fixed or homogeneous jobs concurrently and preserve source result order.",
     );
-    for declaration in [
-        join_tuple_decl(&["A", "B", "C"]),
-        join_tuple_decl(&["A", "B", "C", "D"]),
-        join_array_decl(),
-    ] {
-        builder
-            .flow_overload(join, declaration)
-            .expect("task join overload preserves its registered identity");
-    }
+    register_overload(builder, join, join_array_decl());
 
-    register_flow(
+    let try_join = register_flow(
         builder,
         module,
         error_array_decl(
@@ -174,7 +166,7 @@ fn register_combinators(builder: &mut StdRegistryBuilder, module: crate::StdModu
         &["std", "task", "try_join"],
         "Run homogeneous jobs fail-fast and return the primary typed error as Result.",
     );
-    register_flow(
+    let collect = register_flow(
         builder,
         module,
         error_array_decl(
@@ -191,9 +183,21 @@ fn register_combinators(builder: &mut StdRegistryBuilder, module: crate::StdModu
         "Run every homogeneous job and retain an input-ordered Result for each branch.",
     );
 
+    for (name, symbol) in [("join", join), ("try_join", try_join), ("collect", collect)] {
+        for arity in [0, 2, 3, 4] {
+            if symbol != join || arity != 2 {
+                register_overload(
+                    builder,
+                    symbol,
+                    tuple_decl(name, &["A", "B", "C", "D"][..arity]),
+                );
+            }
+        }
+    }
+
     let mut race = error_array_decl("race", StdType::Var("T".into()));
-    race.public_effects = vec![error_effect()];
-    register_flow(
+    race.public_effects.push(error_effect());
+    let race = register_flow(
         builder,
         module,
         race,
@@ -203,6 +207,17 @@ fn register_combinators(builder: &mut StdRegistryBuilder, module: crate::StdModu
         &["std", "task", "race"],
         "Return the first successful branch and propagate a deterministic error if all fail.",
     );
+
+    let mut pure = join_array_decl();
+    pure.name = "race".into();
+    pure.type_params = vec![StdGenericParam::new("T")];
+    pure.params = vec![StdType::Array(Box::new(job_type(
+        StdType::Var("T".into()),
+        StdEffectRowExpr::closed(vec![]),
+    )))];
+    pure.output = StdType::Var("T".into());
+    pure.public_effect_tail = None;
+    register_overload(builder, race, pure);
 
     register_flow(
         builder,
@@ -226,28 +241,82 @@ fn register_combinators(builder: &mut StdRegistryBuilder, module: crate::StdModu
     );
 }
 
-fn join_tuple_decl(outputs: &[&str]) -> FlowDecl {
+fn register_overload(
+    builder: &mut StdRegistryBuilder,
+    symbol: crate::StdSymbolId,
+    declaration: FlowDecl,
+) {
+    builder
+        .flow_overload(symbol, with_limits(declaration.clone()))
+        .expect("task combinator accepts explicit limits");
+    builder
+        .flow_overload(symbol, declaration)
+        .expect("task overload preserves its registered identity");
+}
+
+// The bootstrap registry expresses default arguments as arity overloads.
+fn with_limits(mut declaration: FlowDecl) -> FlowDecl {
+    declaration
+        .params
+        .push(StdType::Array(Box::new(StdType::Named(
+            "std.runtime.limits.Limit".into(),
+        ))));
+    declaration
+}
+
+fn group_errors() -> Vec<StdEffectRef> {
+    ["std.task.TaskError", "std.runtime.error.BudgetExceeded"]
+        .into_iter()
+        .map(|ty| StdEffectRef::typed(&["Error"], StdType::Named(ty.into())))
+        .collect()
+}
+
+fn tuple_decl(name: &str, outputs: &[&str]) -> FlowDecl {
     let mut type_params = outputs
         .iter()
         .map(|name| StdGenericParam::new(name))
         .collect::<Vec<_>>();
-    type_params.push(StdGenericParam::effect_row("E"));
-    let branches = outputs
-        .iter()
-        .map(|name| job_type(StdType::Var((*name).into()), StdEffectRowExpr::param("E")))
-        .collect::<Vec<_>>();
+    if name == "try_join" || (name == "collect" && !outputs.is_empty()) {
+        type_params.push(StdGenericParam::new("X"));
+    }
+    if !outputs.is_empty() {
+        type_params.push(StdGenericParam::effect_row("E"));
+    }
+    let wrap = |ty| StdType::Result {
+        ok: Box::new(ty),
+        err: Box::new(StdType::Var("X".into())),
+    };
+    let mut branches = Vec::new();
+    let mut results = Vec::new();
+    for ty in outputs {
+        let ty = StdType::Var((*ty).into());
+        let effects = if name == "join" {
+            StdEffectRowExpr::param("E")
+        } else {
+            StdEffectRowExpr::with_tail(vec![error_effect()], "E")
+        };
+        branches.push(job_type(ty.clone(), effects));
+        results.push(if name == "collect" { wrap(ty) } else { ty });
+    }
+    let tuple = |items: Vec<StdType>| {
+        if items.is_empty() {
+            StdType::parse("unit")
+        } else {
+            StdType::Tuple(items)
+        }
+    };
+    let output = tuple(results);
     FlowDecl {
-        name: "join".into(),
+        name: name.into(),
         type_params,
-        params: vec![StdType::Tuple(branches)],
-        output: StdType::Tuple(
-            outputs
-                .iter()
-                .map(|name| StdType::Var((*name).into()))
-                .collect(),
-        ),
-        public_effects: vec![],
-        public_effect_tail: Some("E".into()),
+        params: vec![tuple(branches)],
+        output: if name == "try_join" {
+            wrap(output)
+        } else {
+            output
+        },
+        public_effects: group_errors(),
+        public_effect_tail: (!outputs.is_empty()).then(|| "E".into()),
         requested_actions: vec![],
         requested_action_tail: None,
         source_method: None,
@@ -263,7 +332,7 @@ fn join_array_decl() -> FlowDecl {
             StdEffectRowExpr::param("E"),
         )))],
         output: StdType::Array(Box::new(StdType::Var("T".into()))),
-        public_effects: vec![],
+        public_effects: group_errors(),
         public_effect_tail: Some("E".into()),
         requested_actions: vec![],
         requested_action_tail: None,
@@ -284,7 +353,7 @@ fn error_array_decl(name: &str, output: StdType) -> FlowDecl {
             StdEffectRowExpr::with_tail(vec![error_effect()], "E"),
         )))],
         output,
-        public_effects: vec![],
+        public_effects: group_errors(),
         public_effect_tail: Some("E".into()),
         requested_actions: vec![],
         requested_action_tail: None,
@@ -323,7 +392,7 @@ fn map_decl(collect: bool) -> FlowDecl {
             job_type_with_input(StdType::Var("A".into()), StdType::Var("B".into()), effects),
         ],
         output: StdType::Array(Box::new(output)),
-        public_effects: vec![],
+        public_effects: group_errors(),
         public_effect_tail: Some("E".into()),
         requested_actions: vec![],
         requested_action_tail: None,
@@ -363,11 +432,11 @@ fn register_flow(
     docs: &str,
 ) -> crate::StdSymbolId {
     let name = declaration.name.clone();
-    builder.symbol_with_intrinsic(
+    let symbol = builder.symbol_with_intrinsic(
         module,
         &name,
         StdSymbolKind::Flow,
-        StdDecl::Flow(declaration),
+        StdDecl::Flow(declaration.clone()),
         docs,
         Some(IntrinsicDescriptor {
             id: StdIntrinsicId(id),
@@ -379,7 +448,22 @@ fn register_flow(
             memory_access: IntrinsicMemoryAccess::None,
             runtime_requirement: IntrinsicRuntimeRequirement::TaskScheduler,
         }),
-    )
+    );
+    if matches!(
+        operation,
+        StdTaskIntrinsic::JoinTuple
+            | StdTaskIntrinsic::TryJoin
+            | StdTaskIntrinsic::Collect
+            | StdTaskIntrinsic::Race
+            | StdTaskIntrinsic::MapConcurrent
+            | StdTaskIntrinsic::MapConcurrentCollect
+    ) {
+        builder
+            .flow_overload(symbol, with_limits(declaration))
+            .expect("task combinator accepts explicit limits");
+        builder.prelude(&name, symbol);
+    }
+    symbol
 }
 
 fn task_generics() -> Vec<StdGenericParam> {

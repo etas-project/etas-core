@@ -56,7 +56,12 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             StdDecl::Type(declaration),
             "Standard generic collection type.",
         );
-        builder.prelude(name, symbol);
+        if matches!(
+            name,
+            "Array" | "List" | "Map" | "Set" | "Range" | "Slice" | "Iter"
+        ) {
+            builder.prelude(name, symbol);
+        }
     }
     for (name, summary) in [
         (

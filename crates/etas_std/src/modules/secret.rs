@@ -12,14 +12,13 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         } else {
             &[]
         };
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
             StdDecl::Type(TypeDecl::generic(name, params, TypeDeclKind::Support)),
             "Secret substrate support type.",
         );
-        builder.prelude(name, symbol);
     }
     builder.symbol_with_intrinsic(
         module,

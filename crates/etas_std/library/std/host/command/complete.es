@@ -101,15 +101,11 @@ impl CommandHandle {
     }
 }
 
-public flow reconnect(id: string, sandbox: std.host.sandbox.SandboxProfile) -> CommandHandle ![] {
-    return perform std.effects.Command::reconnect(id, sandbox);
-}
-
 public flow run(command: Command, sandbox: std.host.sandbox.SandboxProfile = std.host.sandbox.DefaultCommandSandbox) -> CommandResult ![Error<std.io.IOError>] {
     return perform std.effects.Command::run(command, sandbox);
 }
 
-public flow start(command: Command, sandbox: std.host.sandbox.SandboxProfile) -> CommandHandle ![] {
+public flow start(command: Command, sandbox: std.host.sandbox.SandboxProfile = std.host.sandbox.DefaultCommandSandbox) -> CommandHandle ![] {
     return perform std.effects.Command::start(command, sandbox);
 }
 

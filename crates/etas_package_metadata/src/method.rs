@@ -1,4 +1,4 @@
-use crate::{GenericParamKind, MetadataArtifactError, MethodReceiver, PublishedMethod};
+use crate::{MetadataArtifactError, MethodReceiver, PublishedMethod};
 
 impl PublishedMethod {
     pub fn validate(&self) -> Result<(), MetadataArtifactError> {
@@ -68,13 +68,8 @@ impl PublishedMethod {
         }
         let mut names = std::collections::BTreeSet::new();
         for param in &self.owner_params {
-            if param.name.is_empty()
-                || !names.insert(&param.name)
-                || param.kind != GenericParamKind::Type
-            {
-                return Err(invalid(
-                    "published method has invalid owner type parameters",
-                ));
+            if param.name.is_empty() || !names.insert(&param.name) {
+                return Err(invalid("published method has invalid owner parameters"));
             }
         }
         let kinds = self

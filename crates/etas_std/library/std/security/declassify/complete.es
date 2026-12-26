@@ -36,7 +36,7 @@ public flow sanitize<T, U>(value: Untrusted<T>, strategy: SanitizationStrategy<T
     };
 }
 
-public flow declassify<T, U>(value: Secret<T>, strategy: DeclassificationStrategy<T, U>, reason: string)
+public flow declassify<T, U>(value: std.security.trust.Secret<T>, strategy: DeclassificationStrategy<T, U>, reason: string)
     -> Sanitized<U> ![std.effects.Secret, Error<SecurityError>] {
     if std.text.is_empty(std.text.trim(reason)) {
         perform Error::raise<SecurityError>(SecurityError::InvalidReason);

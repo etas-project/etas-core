@@ -31,7 +31,9 @@ fn complete_baseline_keeps_roles_overloads_exports_and_primitive_responsibilitie
     let index = &baseline.symbols[&baseline.prelude["Type:Index"]];
     assert_eq!(baseline.prelude["Type:Index"], "std.core.Index");
     assert_eq!(index.declaration["Type"]["kind"], "Spec");
-    let task = &baseline.symbols[&baseline.prelude["Type:Task"]];
+    assert!(!baseline.prelude.contains_key("Type:Task"));
+    assert_eq!(baseline.prelude["Value:join"], "std.task.join");
+    let task = &baseline.symbols["std.task.Task"];
     assert_eq!(task.declaration["Type"]["runtime_role"], "Task");
     assert_eq!(
         baseline.symbols["std.task.map_concurrent"].declaration["Flow"]["public_effect_tail"],

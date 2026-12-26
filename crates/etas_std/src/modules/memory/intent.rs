@@ -26,14 +26,13 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         if name == "MemoryWriteIntent" {
             decl = decl.runtime_role(crate::RuntimeTypeRole::MemoryWriteIntent);
         }
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
             StdDecl::Type(decl),
             "Storage preparation contract.",
         );
-        builder.prelude(name, symbol);
     }
     let condition = builder.symbol(
         module,
@@ -42,7 +41,6 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         StdDecl::Type(TypeDecl::generic("WriteCondition", &[], TypeDeclKind::Enum)),
         "Conditional mutation requirement.",
     );
-    builder.prelude("WriteCondition", condition);
     for name in ["Any", "Missing", "Exists"] {
         builder
             .enum_constructor(

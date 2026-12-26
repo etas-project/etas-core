@@ -221,9 +221,10 @@ fn registry_exposes_core_qualified_symbols_and_prelude() {
         "OrderedMap",
         "OrderedSet",
     ] {
+        assert!(registry.lookup_prelude(name).is_none(), "{name}");
         let symbol = registry
-            .lookup_prelude(name)
-            .unwrap_or_else(|| panic!("{name} should be in the prelude"));
+            .lookup_qualified(&["std", "collections", name])
+            .unwrap_or_else(|| panic!("missing std.collections.{name}"));
         assert_eq!(symbol.qualified_path, vec!["std", "collections", name]);
         assert_eq!(symbol.kind, StdSymbolKind::Type);
     }
@@ -306,15 +307,7 @@ fn registry_marks_latent_transparent_container_intrinsics() {
 fn registry_marks_memory_intrinsic_access_footprints() {
     let registry = standard_registry();
 
-    for name in [
-        "get",
-        "contains",
-        "keys",
-        "select",
-        "query",
-        "scan",
-        "related_to",
-    ] {
+    for name in ["get", "contains", "keys", "select", "query", "scan"] {
         let symbol = registry
             .lookup_qualified(&["std", "memory", name])
             .unwrap_or_else(|| panic!("std.memory.{name} should be registered"));
@@ -342,6 +335,11 @@ fn registry_marks_memory_intrinsic_access_footprints() {
         );
     }
 
+    assert!(
+        registry
+            .lookup_qualified(&["std", "memory", "related_to"])
+            .is_none()
+    );
     let upsert = registry
         .lookup_qualified(&["std", "memory", "upsert"])
         .expect("std.memory.upsert should be registered");
@@ -351,15 +349,12 @@ fn registry_marks_memory_intrinsic_access_footprints() {
             .as_ref()
             .expect("std.memory.upsert should carry intrinsic metadata")
             .memory_access,
-        IntrinsicMemoryAccess::ReadWriteFirstArgStore
+        IntrinsicMemoryAccess::WriteFirstArgStore
     );
     let StdDecl::Flow(upsert_flow) = &upsert.decl else {
         panic!("std.memory.upsert should be a flow declaration");
     };
-    assert_eq!(
-        upsert_flow.requested_actions,
-        vec![store_action("read"), store_action("write")]
-    );
+    assert_eq!(upsert_flow.requested_actions, vec![store_action("write")]);
 }
 
 #[test]
@@ -444,12 +439,12 @@ fn registry_declares_core_effects_and_requirement_constructors() {
         "source-level Sandbox requirements were removed from the language SPEC"
     );
     let profile = registry
-        .lookup_prelude("SandboxProfile")
-        .expect("SandboxProfile support type should be in prelude");
+        .lookup_qualified(&["std", "host", "sandbox", "SandboxProfile"])
+        .expect("SandboxProfile support type should be importable");
     assert_eq!(profile.kind, StdSymbolKind::Type);
     let default_sandbox = registry
-        .lookup_prelude("DefaultCommandSandbox")
-        .expect("DefaultCommandSandbox support value should be in prelude");
+        .lookup_qualified(&["std", "host", "sandbox", "DefaultCommandSandbox"])
+        .expect("DefaultCommandSandbox support value should be importable");
     assert_eq!(default_sandbox.kind, StdSymbolKind::Value);
     let StdDecl::Value(value) = &default_sandbox.decl else {
         panic!("DefaultCommandSandbox should be a value declaration");
@@ -522,10 +517,7 @@ fn registry_declares_minimal_standard_effect_action_vocabulary() {
                 "stderr_write",
             ][..],
         ),
-        (
-            "Command",
-            &["run", "start", "reconnect", "read", "write", "stop"][..],
-        ),
+        ("Command", &["run", "start", "read", "write", "stop"][..]),
         ("Secret", &["read"][..]),
         ("Agentic", &["infer"][..]),
         ("Memory", &["read", "write"][..]),
@@ -620,7 +612,6 @@ fn registry_covers_phase1_standard_surface_vocabulary() {
         &["std", "agent", "session", "continue_or_new"][..],
         &["std", "agent", "session", "ContextPolicy"][..],
         &["std", "agent", "session", "RetentionPolicy"][..],
-        &["std", "agent", "group", "round_robin"][..],
         &["std", "host", "path", "Path"][..],
         &["std", "host", "url", "Url"][..],
         &["std", "host", "command", "Command"][..],
@@ -648,59 +639,6 @@ fn registry_covers_phase1_standard_surface_vocabulary() {
         assert!(
             registry.lookup_qualified(path).is_some(),
             "missing std declaration for {path:?}"
-        );
-    }
-
-    for prelude in [
-        "Trusted",
-        "Untrusted",
-        "Public",
-        "Sanitized",
-        "Prompt",
-        "PromptEncode",
-        "Message",
-        "Schema",
-        "ResponseDecode",
-        "ModelResponse",
-        "SessionId",
-        "SessionConfig",
-        "Conversation",
-        "ContextPolicy",
-        "RetentionPolicy",
-        "LastTurns",
-        "SummaryPlusRecent",
-        "Days",
-        "current_session",
-        "Iterations",
-        "Tokens",
-        "ContextTokens",
-        "Cost",
-        "WallTime",
-        "Attempts",
-        "Limit",
-        "MemoryRegion",
-        "MemorySelection",
-        "Store",
-        "Index",
-        "Console",
-        "IOError",
-        "approve",
-        "Error",
-    ] {
-        assert!(
-            registry.lookup_prelude(prelude).is_some(),
-            "missing prelude symbol {prelude}"
-        );
-    }
-    assert!(
-        registry.lookup_prelude("unwrap").is_none(),
-        "unwrap must remain a qualified std.option helper, not a prelude symbol"
-    );
-    for namespace in [etas_std::StdNamespace::Type, etas_std::StdNamespace::Effect] {
-        assert!(
-            registry
-                .lookup_prelude_in_namespace("Secret", namespace)
-                .is_some()
         );
     }
 
@@ -771,8 +709,9 @@ fn registry_declares_memory_support_types_and_intrinsics() {
         "MemoryVersion",
         "MemoryConflict",
     ] {
+        assert!(registry.lookup_prelude(name).is_none(), "{name}");
         let symbol = registry
-            .lookup_prelude(name)
+            .lookup_qualified(&["std", "memory", name])
             .unwrap_or_else(|| panic!("missing memory support type `{name}`"));
         assert_eq!(symbol.kind, StdSymbolKind::Type);
         assert!(matches!(symbol.decl, StdDecl::Type(_)));
@@ -786,7 +725,6 @@ fn registry_declares_memory_support_types_and_intrinsics() {
         ("select", intrinsic::runtime::MEMORY_SELECT),
         ("query", intrinsic::runtime::MEMORY_QUERY),
         ("scan", intrinsic::runtime::MEMORY_SCAN),
-        ("related_to", intrinsic::runtime::MEMORY_RELATED_TO),
         ("put", intrinsic::runtime::MEMORY_PUT),
         ("insert", intrinsic::runtime::MEMORY_INSERT),
         ("upsert", intrinsic::runtime::MEMORY_UPSERT),
@@ -843,6 +781,7 @@ fn registry_declares_standard_runtime_error_family() {
     let registry = standard_registry();
 
     for name in [
+        "IndexError",
         "SchemaError",
         "ValidationError",
         "ToolError",
@@ -859,8 +798,13 @@ fn registry_declares_standard_runtime_error_family() {
         "HumanRejected",
     ] {
         let symbol = registry
-            .lookup_prelude(name)
-            .unwrap_or_else(|| panic!("{name} should be a standard error prelude type"));
+            .lookup_qualified(&["std", "runtime", "error", name])
+            .unwrap_or_else(|| panic!("{name} should be a standard error type"));
+        assert_eq!(
+            registry.lookup_prelude(name).is_some(),
+            matches!(name, "IndexError" | "BudgetExceeded"),
+            "{name}"
+        );
         assert_eq!(symbol.qualified_path, vec!["std", "runtime", "error", name]);
         assert_eq!(symbol.kind, StdSymbolKind::Type);
         assert!(matches!(symbol.decl, StdDecl::Type(_)));
@@ -914,7 +858,6 @@ fn registry_stores_structured_std_flow_types() {
     );
     for (name, action) in [
         ("start", "start"),
-        ("reconnect", "reconnect"),
         ("read", "read"),
         ("write", "write"),
         ("close_stdin", "write"),

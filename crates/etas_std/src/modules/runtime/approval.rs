@@ -18,7 +18,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             "Approval support type.",
         );
     }
-    let approve = builder.symbol_with_intrinsic(
+    builder.symbol_with_intrinsic(
         module,
         "approve",
         StdSymbolKind::Flow,
@@ -47,5 +47,4 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             runtime_requirement: crate::IntrinsicRuntimeRequirement::None,
         }),
     );
-    builder.prelude("approve", approve);
 }

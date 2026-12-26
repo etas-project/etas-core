@@ -9,7 +9,7 @@ pub use storage::{
 };
 pub use value_equality::{SOURCE_VALUE_EQUALITY_METHOD, source_value_equality_owner};
 mod execution_role;
-pub use execution_role::StdExecutionRole;
+pub use execution_role::{StdExecutionRole, StreamCursorOp};
 mod collection;
 mod completion;
 pub use collection::{StdCollectionIntrinsic, StdCollectionKind, StdCollectionOperation};

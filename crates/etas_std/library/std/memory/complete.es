@@ -353,6 +353,7 @@ impl Store<K ~ StorageKey, V ~ StorageData> {
         intent.commit_or_raise(false);
     }
 
+    // Deprecated compatibility alias for put.
     public flow upsert(self, key: K, value: V) -> unit ![Error<StorageError>] {
         let intent = self.prepare_put(key, value, WriteCondition::Any);
         intent.commit_or_raise(false);
@@ -422,16 +423,9 @@ impl Store<K ~ StorageKey, V ~ StorageData> {
         } };
     }
 
+    // Deprecated compatibility alias for select.
     public flow query(self, query: MemoryQuery<V>) -> MemorySelection<V> ![Error<StorageError>] {
-        query.validate();
-        let selection = self.select(query);
-        return selection;
-    }
-
-    public flow related_to(self, query: MemoryQuery<V>) -> MemorySelection<V> ![Error<StorageError>] {
-        query.validate();
-        let selection = self.select(query);
-        return selection;
+        return self.select(query);
     }
 }
 

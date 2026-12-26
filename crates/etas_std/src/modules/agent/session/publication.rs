@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModuleId) {
-    let receipt = builder.symbol(
+    builder.symbol(
         module,
         "SessionContextReceipt",
         StdSymbolKind::Type,
@@ -26,7 +26,6 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         ),
         "Backend-confirmed context publication evidence.",
     );
-    builder.prelude("SessionContextReceipt", receipt);
     let rejection = builder.symbol(
         module,
         "SessionContextRejection",
@@ -38,7 +37,6 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         )),
         "Confirmed context publication rejection.",
     );
-    builder.prelude("SessionContextRejection", rejection);
     for (name, params) in [
         ("StaleHistory", vec![]),
         ("Rejected", vec![named("std.memory.StorageError")]),

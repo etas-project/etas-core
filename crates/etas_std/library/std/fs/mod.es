@@ -20,41 +20,33 @@ impl FileStream<R ~ Region> ~ std.stream.ByteStream {}
 // no path value contains a host root or grants access to that region.
 public type WorkspacePath<R ~ Region> = { private relative: string };
 
-public type FsEntry = {
-    name: string,
-    kind: FsEntryKind,
-};
-
-public enum FsEntryKind { File, Directory, Symlink, Other, }
 public type FsStat = { is_file: bool, is_dir: bool, len: u64 };
 public enum ReadLimitError { LimitExceeded(usize), }
 public enum ListLimitError { LimitExceeded(usize, usize), }
 
 public flow path<R ~ Region>(relative: string) -> Result<WorkspacePath<R>, IOError> ![] {
-    if relative == "." { return Ok(WorkspacePath { relative= "." }); }
-    if std.text.contains(relative, "\\") {
+    if relative == "" || std.text.starts_with(relative, "/") {
         return Err(IOError::InvalidInput);
     }
-    let raw = relative.utf8;
-    if raw.length >= 2 {
-        let first = raw.get(0).unwrap();
-        if ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) && raw.get(1).unwrap() == 58 {
-            return Err(IOError::InvalidInput);
-        }
+    for byte in relative.utf8 {
+        if byte == 0 || byte == 92 { return Err(IOError::InvalidInput); }
     }
-    if std.text.starts_with(relative, "/") {
-        return Err(IOError::InvalidInput);
-    }
-    var normalized = "";
+    var parts: Array<string> = [];
     for part in std.text.split(relative, "/") {
         if part == ".." { return Err(IOError::InvalidInput); }
-        if part != "" && part != "." {
-            if normalized != "" { normalized = normalized + "/"; }
-            normalized = normalized + part;
+        if part == "" || part == "." { continue; }
+        // Reject a drive prefix even if leading dot components disguised it.
+        if parts.length == 0 && part.length >= 2 {
+            let raw = part.utf8;
+            let first = raw.get(0).unwrap();
+            if ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) && raw.get(1).unwrap() == 58 {
+                return Err(IOError::InvalidInput);
+            }
         }
+        parts = parts.push(part);
     }
-    if normalized == "" { return Err(IOError::InvalidInput); }
-    return Ok(WorkspacePath { relative= normalized });
+    if parts.length == 0 { return Ok(root<R>()); }
+    return Ok(WorkspacePath { relative= std.text.join(parts, "/") });
 }
 
 public flow root<R ~ Region>() -> WorkspacePath<R> ![] {

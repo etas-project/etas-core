@@ -42,7 +42,7 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
             ],
         ),
     ] {
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
@@ -58,7 +58,6 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
             ),
             "Bounded session history and backend-issued selection evidence.",
         );
-        builder.prelude(name, symbol);
     }
     builder.symbol_with_intrinsic(
         module,

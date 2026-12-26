@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModuleId) {
-    let cursor = builder.symbol(
+    builder.symbol(
         module,
         "MemoryCursor",
         StdSymbolKind::Type,
@@ -15,8 +15,7 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         ),
         "Store-scoped continuation token; writes invalidate the scan cursor.",
     );
-    builder.prelude("MemoryCursor", cursor);
-    let entry = builder.symbol(
+    builder.symbol(
         module,
         "MemoryEntry",
         StdSymbolKind::Type,
@@ -30,8 +29,7 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         ),
         "A typed stored value and its compare-and-set version.",
     );
-    builder.prelude("MemoryEntry", entry);
-    let page = builder.symbol(
+    builder.symbol(
         module,
         "MemoryPage",
         StdSymbolKind::Type,
@@ -47,7 +45,6 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         ),
         "A bounded page of entries and an optional continuation cursor.",
     );
-    builder.prelude("MemoryPage", page);
     register_store_flow(
         builder,
         module,

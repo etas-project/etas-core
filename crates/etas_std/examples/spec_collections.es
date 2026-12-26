@@ -1,3 +1,4 @@
+import std.collections.OrderedSet;
 import std.text.TextBuilder;
 
 flow main(args: Array<string>) -> i32 ![] {
@@ -37,19 +38,5 @@ flow main(args: Array<string>) -> i32 ![] {
     let (prefix, last) = items.pop();
     std.core.assert(items.length == 3 && prefix == [1, 2] && last == Some(3));
     std.core.assert(items.iter().windows(2)?.unwrap().to_array() == [[1, 2], [2, 3]]);
-    let rounds = std.agent.group.round_robin(
-        [(state: (i32, () -> i32 ![])) => {
-            let (value, callback) = state;
-            return (value + 1, callback);
-        }],
-        (0, () => 42), 5,
-        (state: (i32, () -> i32 ![])) => {
-            let (value, _) = state;
-            return value >= 3;
-        },
-    )?.unwrap();
-    std.core.assert(rounds.turns == 3);
-    let (_, callback) = rounds.state;
-    std.core.assert(callback() == 42);
     return 0;
 }

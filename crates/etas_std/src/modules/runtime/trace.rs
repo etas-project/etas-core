@@ -13,16 +13,15 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             "Trace support type.",
         );
     }
-    let logical = builder.symbol(
+    builder.symbol(
         module,
         "Logical",
         StdSymbolKind::Value,
         StdDecl::Value(ValueDecl::runtime(crate::StdValueRole::LogicalTraceLabel)),
         "Logical trace stage label.",
     );
-    builder.prelude("Logical", logical);
 
-    let virtual_stages = builder.symbol(
+    builder.symbol(
         module,
         "VirtualStages",
         StdSymbolKind::Flow,
@@ -33,5 +32,4 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         )),
         "Trace label for a fused agent with virtual logical stages.",
     );
-    builder.prelude("VirtualStages", virtual_stages);
 }

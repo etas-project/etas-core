@@ -9,7 +9,7 @@ public alias BrowserMessage = std.json.JsonValue;
 // Browser protocol substrate support type.
 public type BrowserProfile = {
     name: string,
-    endpoint: Option<std.host.url.Url>,
+    endpoint: Option<std.url.Url>,
     headless: bool,
 };
 

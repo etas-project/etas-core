@@ -23,7 +23,7 @@ public type SessionConfig = { id: std.agent.session.SessionId, context: std.agen
 public type SessionContextContent = { text: string, provenance: std.collections.Map<string, string> };
 
 // Backend-confirmed context publication evidence.
-public type SessionContextReceipt = { operation: std.memory.StorageOperationRef, session: string, generation: string, context_version: u64, durability: std.memory.StorageDurability };
+public type SessionContextReceipt = { operation: std.memory.StorageOperationRef, session: SessionId, generation: string, context_version: u64, durability: std.memory.StorageDurability };
 
 // Confirmed context publication rejection.
 public enum SessionContextRejection {
@@ -54,22 +54,19 @@ public type SessionSummary = { text: string, message_count: usize };
 public flow current_session() -> std.agent.session.SessionId ![];
 
 // Read one bounded page from an existing session using a stable backend cursor.
-public flow history_page(config: SessionConfig, cursor: Option<SessionCursor>, limit: u32) -> SessionHistoryPage ![Error<std.memory.StorageError>] {
-    return perform std.effects.Session::read(config, cursor, Some(limit));
+public flow history_page(config: SessionConfig, cursor: Option<SessionCursor>, page_size: u32) -> SessionHistoryPage ![Error<std.memory.StorageError>] {
+    return perform std.effects.Session::read(config, cursor, Some(page_size));
 }
 
 impl std.agent.session.Conversation {
     public flow load(config: SessionConfig) -> Conversation ![Error<std.memory.StorageError>] {
-        let session = perform std.effects.Session::resolve(config);
-        var selected = config;
-        selected.id = session;
-        let page = perform std.effects.Session::read(selected, None, None);
+        let page = perform std.effects.Session::read(config, None, None);
         let cursor = match page.cursor {
             None => None,
             Some(value) => Some(value.opaque),
         };
         return Conversation {
-            session= Some(session),
+            session= Some(config.id),
             messages= page.messages,
             summary= page.published_context,
             cursor= cursor,
@@ -86,5 +83,15 @@ impl std.agent.session.SessionConfig {
             context= ContextPolicy::All,
             retention= RetentionPolicy::Forever,
         };
+    }
+}
+
+public flow append(config: SessionConfig, message: Message<std.json.JsonValue>) -> Message<std.json.JsonValue> ![Error<std.memory.StorageError>] {
+    return perform std.effects.Session::append(config, message);
+}
+
+impl SessionConfig {
+    public flow reconcile_append(self, operation: std.memory.StorageOperationRef) -> std.memory.ReconcileResult<Message<std.json.JsonValue>, std.memory.StorageError> ![Error<std.memory.StorageError>] {
+        return perform std.effects.Session::reconcile_append(self, operation);
     }
 }

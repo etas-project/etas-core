@@ -29,3 +29,19 @@ public enum StandardStream { Stdin, Stdout, Stderr, }
 public flow is_terminal(stream: StandardStream) -> bool ![Error<IOError>] {
     return perform std.effects.Console::is_terminal(stream);
 }
+
+public flow read_line_limited(max_bytes: usize) -> string ![Error<IOError>] {
+    return perform std.effects.Console::stdin_read_line_limited(max_bytes);
+}
+
+public flow read_all_limited(max_bytes: usize) -> string ![Error<IOError>] {
+    return perform std.effects.Console::stdin_read_all_limited(max_bytes);
+}
+
+public flow flush_stdout() -> unit ![Error<IOError>] {
+    perform std.effects.Console::stdout_flush();
+}
+
+public flow flush_stderr() -> unit ![Error<IOError>] {
+    perform std.effects.Console::stderr_flush();
+}

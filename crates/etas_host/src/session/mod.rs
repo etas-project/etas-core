@@ -37,7 +37,9 @@ pub use protocol::{
     SessionMessageRole, SessionOperation, SessionRef, SessionRequest, SessionResponse,
     SessionResult, SessionSummary,
 };
-pub use retention::session_timestamp_millis;
+pub use retention::{
+    session_timestamp_from_millis, session_timestamp_millis, session_timestamp_signed_millis,
+};
 pub use sqlite::SqliteSessionClient;
 pub use value::{
     MessageEnvelope, message_envelope_from_host_value, message_envelope_to_host_value,

@@ -16,8 +16,11 @@ public enum JsonValue {
 }
 
 public flow parse(text: string) -> Result<JsonValue, JsonError> ![] {
-    var reader = JsonReader { input= text, offset= 0 };
-    return reader.document()?;
+    var reader = reader_for(text, None, false, None);
+    return match reader.document()? {
+        Ok(value) => Ok(value),
+        Err(error) => Err(JsonError::InvalidJson(error.reason)),
+    };
 }
 
 public flow stringify(value: JsonValue) -> Result<string, JsonError> ![] {

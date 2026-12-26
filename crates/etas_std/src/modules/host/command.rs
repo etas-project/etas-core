@@ -94,14 +94,6 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             "Start a command as a host-managed background process.",
         ),
         (
-            "reconnect",
-            &["string", "SandboxProfile"][..],
-            "CommandHandle",
-            "reconnect",
-            intrinsic::runtime::COMMAND_RECONNECT,
-            "Reconnect to a host-managed background command by stable identifier.",
-        ),
-        (
             "read",
             &["CommandHandle", "usize"][..],
             "CommandEvent",

@@ -46,14 +46,13 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             "SessionId" => decl = decl.runtime_role(crate::RuntimeTypeRole::SessionId),
             _ => {}
         }
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
             StdDecl::Type(decl),
             "Session support type.",
         );
-        builder.prelude(name, symbol);
     }
     for (name, role, variants) in [
         (
@@ -78,7 +77,6 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             StdDecl::Type(TypeDecl::generic(name, &[], TypeDeclKind::Enum).runtime_role(role)),
             "Checked session policy value.",
         );
-        builder.prelude(name, owner);
         for (variant, params) in variants {
             builder
                 .enum_constructor(
@@ -143,7 +141,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             "load" => decl.with_type_member_method("Conversation", name),
             _ => decl,
         };
-        let symbol = builder.symbol_with_intrinsic(
+        builder.symbol_with_intrinsic(
             module,
             name,
             StdSymbolKind::Flow,
@@ -151,9 +149,8 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             docs,
             descriptor,
         );
-        builder.prelude(name, symbol);
     }
-    let current_session = builder.symbol_with_intrinsic(
+    builder.symbol_with_intrinsic(
         module,
         "current_session",
         StdSymbolKind::Flow,
@@ -181,7 +178,6 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             runtime_requirement: crate::IntrinsicRuntimeRequirement::None,
         }),
     );
-    builder.prelude("current_session", current_session);
 }
 
 fn session_memory_action(action: &str) -> StdEffectRef {

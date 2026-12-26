@@ -31,7 +31,9 @@ pub fn register(builder: &mut StdRegistryBuilder) {
                 runtime_requirement: crate::IntrinsicRuntimeRequirement::None,
             }),
         );
-        builder.prelude(name, symbol);
+        if name != "Secret" {
+            builder.prelude(name, symbol);
+        }
     }
 }
 

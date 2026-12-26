@@ -86,9 +86,9 @@ public effect Session extends Memory {
     @default_handler
     action release(lease: std.agent.session.SessionLease) -> unit ![Error<std.memory.StorageError>];
     @default_handler
-    action resolve(config: std.agent.session.SessionConfig) -> std.agent.session.SessionId ![];
+    action append(config: std.agent.session.SessionConfig, message: std.agent.message.Message<std.json.JsonValue>) -> std.agent.message.Message<std.json.JsonValue> ![Error<std.memory.StorageError>];
     @default_handler
-    action<T> append(message: std.agent.message.Message<T>) -> std.agent.message.Message<T> ![];
+    action reconcile_append(config: std.agent.session.SessionConfig, operation: std.memory.StorageOperationRef) -> std.memory.ReconcileResult<std.agent.message.Message<std.json.JsonValue>, std.memory.StorageError> ![Error<std.memory.StorageError>];
     @default_handler
     action read(config: std.agent.session.SessionConfig, cursor: Option<std.agent.session.SessionCursor>, limit: Option<u32>) -> std.agent.session.SessionHistoryPage ![Error<std.memory.StorageError>];
     @default_handler

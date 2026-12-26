@@ -1,4 +1,4 @@
-import std.collections.{BoundedDeque, Hasher};
+import std.collections.{BoundedDeque, Deque, Hasher, Queue, Stack};
 
 flow main(args: Array<string>) -> i32 ![] {
     let left_base: Map<string, i32> = Map::with_hasher(Hasher::new(7));

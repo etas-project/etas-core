@@ -4,7 +4,16 @@ module std.agent.message;
 public type AgentId = string;
 
 // Agent message support declaration.
-public type Message<T> = { body: T, content: T, id: std.agent.message.MessageId, from: std.option.Option<std.agent.message.Participant>, role: std.agent.message.Role, session: std.option.Option<std.agent.session.SessionId>, created_at: std.runtime.time.Time, provenance: std.option.Option<std.agent.message.Provenance> };
+public type Message<T> = {
+    id: MessageId,
+    from: Participant,
+    to: Participant,
+    role: Role,
+    content: T,
+    session: Option<std.agent.session.SessionId>,
+    provenance: Provenance,
+    created_at: std.runtime.time.Time,
+};
 
 // Agent message support declaration.
 public type MessageId = string;
@@ -31,10 +40,10 @@ impl Message<Source> {
         return match PayloadRepresentation::convert<Source, Target>(self.content) {
             None => None,
             Some(value) => Some(Message {
-                body= value,
                 content= value,
                 id= self.id,
                 from= self.from,
+                to= self.to,
                 role= self.role,
                 session= self.session,
                 created_at= self.created_at,
@@ -48,24 +57,22 @@ impl Message<T> {
     public flow new(content: T) -> Message<T> ![] {
         let context = MessageContext::capture();
         let message = Message {
-            body= content,
             content= content,
             id= MessageId("msg-" + std.text.from_u64(context.sequence)),
-            from= None,
+            from= Participant(""),
+            to= Participant(""),
             role= Role::User,
             session= context.session,
             created_at= context.created_at,
-            provenance= Some(Provenance { trace_id= context.trace, source= Some("Message.new") }),
+            provenance= Provenance { trace_id= context.trace, source= Some("Message.new") },
         };
         context.record(message);
         return message;
     }
 
-    public flow with_session(message: Message<T>, config: std.agent.session.SessionConfig) -> Message<T> ![] {
-        let session = perform std.effects.Session::resolve(config);
-        var attached = message;
-        attached.session = Some(session);
-        // Append returns the backend-confirmed value, including deduplication.
-        return perform std.effects.Session::append(attached);
+    public flow with_session(self, id: std.agent.session.SessionId) -> Message<T> ![] {
+        var attached = self;
+        attached.session = Some(id);
+        return attached;
     }
 }

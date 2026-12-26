@@ -1,5 +1,27 @@
 //! Minimal execution mechanisms whose declarations belong to Etas source.
 //! Ordinary standard-library algorithms cannot acquire one of these roles.
+/// Runtime primitives for generation-checked pull cursors.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    etas_core::RetainedSize,
+)]
+pub enum StreamCursorOp {
+    Create,
+    Pull,
+    Dispose,
+    ReadLines,
+    Own,
+    Limit,
+    Transfer,
+}
+
 #[derive(
     Clone,
     Copy,
@@ -48,10 +70,11 @@ pub enum StdExecutionRole {
     ChannelLoad,
     ChannelCommit,
     ChannelWait,
+    StreamCursor(StreamCursorOp),
 }
 
 impl StdExecutionRole {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 43] = [
         Self::Abort,
         Self::Checkpoint,
         Self::CaptureData,
@@ -88,6 +111,13 @@ impl StdExecutionRole {
         Self::ChannelLoad,
         Self::ChannelCommit,
         Self::ChannelWait,
+        Self::StreamCursor(StreamCursorOp::Create),
+        Self::StreamCursor(StreamCursorOp::Pull),
+        Self::StreamCursor(StreamCursorOp::Dispose),
+        Self::StreamCursor(StreamCursorOp::ReadLines),
+        Self::StreamCursor(StreamCursorOp::Own),
+        Self::StreamCursor(StreamCursorOp::Limit),
+        Self::StreamCursor(StreamCursorOp::Transfer),
     ];
 
     pub fn role(self) -> &'static str {
@@ -128,11 +158,21 @@ impl StdExecutionRole {
             Self::ComparatorCapture => "std.collections.ComparatorIdentity.capture",
             Self::ComparatorSame => "std.collections.ComparatorIdentity.same",
             Self::ReadScopeEnter => "std.stream.ReadScope.enter",
+            Self::StreamCursor(op) => match op {
+                StreamCursorOp::Create => "std.stream.CursorOps.create",
+                StreamCursorOp::Pull => "std.stream.CursorOps.pull",
+                StreamCursorOp::Dispose => "std.stream.CursorOps.dispose",
+                StreamCursorOp::ReadLines => "std.stream.CursorOps.read_lines",
+                StreamCursorOp::Own => "std.stream.CursorOps.own",
+                StreamCursorOp::Limit => "std.stream.CursorOps.limit",
+                StreamCursorOp::Transfer => "std.stream.CursorOps.transfer",
+            },
         }
     }
 
     pub fn source_path(self) -> &'static str {
         match self {
+            Self::StreamCursor(_) => self.role(),
             Self::Abort => "std.core.abort",
             Self::Checkpoint => "std.runtime.checkpoint.checkpoint",
             Self::CaptureData => "std.runtime.value.Data.capture",
@@ -210,6 +250,7 @@ impl StdExecutionRole {
             | Self::PayloadConvert
             | Self::ComparatorCapture
             | Self::ComparatorSame
+            | Self::StreamCursor(_)
             | Self::ReadScopeEnter => None,
         }
     }
@@ -242,6 +283,7 @@ impl StdExecutionRole {
                 &["std.task.channel.Cell"]
             }
             Self::StreamClock => &["std.stream.StreamClock"],
+            Self::StreamCursor(_) => &["std.stream.CursorOps"],
             Self::ReadScopeEnter => &["std.stream.ReadScope"],
             Self::Requeue | Self::Park | Self::TaskNextCompletion | Self::TaskCancel => {
                 &["std.task.Scheduler"]
@@ -280,6 +322,7 @@ impl StdExecutionRole {
                 | Self::ArrayTruncate
                 | Self::CachedMapIndex
                 | Self::RememberMapIndex
+                | Self::StreamCursor(_)
                 | Self::ReadScopeEnter
                 | Self::ScopeEnter
                 | Self::ResourceScope

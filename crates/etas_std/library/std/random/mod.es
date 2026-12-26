@@ -109,5 +109,9 @@ public flow secure_bytes(count: usize) -> bytes ![Error<RandomError>] {
     if count == 0 {
         return bytes { data= [] };
     }
-    return perform Random::entropy(count);
+    let bytes = perform Random::entropy(count);
+    if bytes.length != count {
+        return perform Error<RandomError>::raise(RandomError::Unavailable);
+    }
+    return bytes;
 }

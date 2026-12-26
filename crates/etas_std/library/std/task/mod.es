@@ -45,7 +45,7 @@ public flow run<T, effect E>(body: (SchedulerHandle) -> T ![E], implementation: 
     }, false);
 }
 @std.role("std.task.start")
-public flow start<T, effect E>(body: () -> T ![E]) -> Task<T, ![E]> ![E];
+public flow start<T, effect E>(job: () -> T ![E]) -> Task<T, ![E]> ![E];
 public flow await<T, effect E>(task: Task<T, ![E]>) -> T ![E] {
     return perform Async::await(task);
 }

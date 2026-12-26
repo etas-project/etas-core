@@ -2,7 +2,7 @@ use crate::{StdDecl, StdRegistryBuilder, StdSymbolKind, TypeDecl, TypeDeclKind, 
 
 pub fn register(builder: &mut StdRegistryBuilder) {
     let module = builder.module(&["std", "host", "sandbox"], "Command sandbox support.");
-    let profile = builder.symbol(
+    builder.symbol(
         module,
         "SandboxProfile",
         StdSymbolKind::Type,
@@ -13,9 +13,8 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         )),
         "Compiler-known support type for command sandbox profiles.",
     );
-    builder.prelude("SandboxProfile", profile);
 
-    let default = builder.symbol(
+    builder.symbol(
         module,
         "DefaultCommandSandbox",
         StdSymbolKind::Value,
@@ -24,5 +23,4 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         )),
         "Default command sandbox descriptor.",
     );
-    builder.prelude("DefaultCommandSandbox", default);
 }

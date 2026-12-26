@@ -48,6 +48,9 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         }
         .with_stable_id(effect.stable_id)
         .with_runtime_requirement(effect.runtime_requirement.clone());
+        if effect.name == "Inject" {
+            declaration.params.push(StdGenericParam::new("T"));
+        }
         if !effect.core && effect.high_impact_ack {
             declaration = declaration.with_high_impact_ack();
         }
@@ -100,6 +103,9 @@ fn declare_standard_action_generics(
     decl: EffectActionDecl,
 ) -> EffectActionDecl {
     let decl = match action.owner {
+        "Inject" => decl
+            .with_type_params(&[StdGenericParam::new("T")])
+            .with_selector_param_names(&["T"]),
         "Stream" => decl
             .with_type_params(&[StdGenericParam::bounded(
                 "S",
@@ -174,7 +180,7 @@ const STANDARD_EFFECTS: &[StandardEffectSpec] = &[
         name: "Code",
         extends: &[],
         core: false,
-        prelude: true,
+        prelude: false,
         stable_id: 27,
         runtime_requirement: StdRuntimeRequirement::Compiler,
         high_impact_ack: false,
@@ -289,6 +295,16 @@ const STANDARD_EFFECTS: &[StandardEffectSpec] = &[
         runtime_requirement: StdRuntimeRequirement::Approval,
         high_impact_ack: true,
         description: "Human approval effect through the runtime approval boundary.",
+    },
+    StandardEffectSpec {
+        name: "Inject",
+        extends: &[],
+        core: false,
+        prelude: true,
+        stable_id: 40,
+        runtime_requirement: StdRuntimeRequirement::RuntimeHandler,
+        high_impact_ack: false,
+        description: "Typed dependency supplied by an active handler.",
     },
     StandardEffectSpec {
         name: "Clock",
@@ -425,19 +441,6 @@ const STANDARD_ACTIONS: &[StandardActionSpec] = &[
     },
     StandardActionSpec {
         owner: "Command",
-        name: "reconnect",
-        params: &["string"],
-        output: "CommandHandle",
-        stable_id: 152,
-        runtime_requirement: StdRuntimeRequirement::Command,
-        effect_args: &[EffectActionArgKind::StaticResourcePath {
-            ty: std::borrow::Cow::Borrowed("std.host.sandbox.SandboxProfile"),
-        }],
-        high_impact_ack: true,
-        description: "Background command reconnect action.",
-    },
-    StandardActionSpec {
-        owner: "Command",
         name: "read",
         params: &["CommandHandle"],
         output: "CommandEvent",
@@ -551,6 +554,17 @@ const STANDARD_ACTIONS: &[StandardActionSpec] = &[
         effect_args: &[],
         high_impact_ack: true,
         description: "Approval request action.",
+    },
+    StandardActionSpec {
+        owner: "Inject",
+        name: "get",
+        params: &["string"],
+        output: "T",
+        stable_id: 170,
+        runtime_requirement: StdRuntimeRequirement::RuntimeHandler,
+        effect_args: &[EffectActionArgKind::Type],
+        high_impact_ack: false,
+        description: "Request a named dependency of the selected type.",
     },
     StandardActionSpec {
         owner: "Clock",

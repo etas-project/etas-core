@@ -1,21 +1,41 @@
 module std.json;
 
-type JsonReader = { private input: string, private offset: usize };
+type JsonReadError = { reason: string, failure: JsonFailure };
+
+// The same scanner handles ordinary parsing, checking raw tokens, and looking
+// up a direct child. Token mode never converts digits or builds a value tree.
+type JsonReader = {
+    input: string, offset: usize, limits: Option<JsonLimits>, count: usize,
+    path: Array<JsonStep>, tokens: bool, select: Option<JsonStep>,
+    selected: Option<(usize, usize)>,
+};
+
+flow reader_for(input: string, limits: Option<JsonLimits>, tokens: bool, select: Option<JsonStep>) -> JsonReader ![] {
+    return JsonReader {
+        input= input, offset= 0, limits= limits, count= 0,
+        path= [], tokens= tokens, select= select, selected= None,
+    };
+}
 
 impl JsonReader {
-    flow fail(self, message: string) -> never ![Error<JsonError>] {
+    flow fail(self, message: string) -> never ![Error<JsonReadError>] {
+        self.reject(JsonFailureKind::Syntax, self.offset, message);
+    }
+
+    flow reject(self, kind: JsonFailureKind, offset: usize, message: string) -> never ![Error<JsonReadError>] {
         // Only diagnostics need a scalar index. Count UTF-8 leading bytes
         // in the consumed prefix once, including any escape spelling.
         var position: usize = 0;
         var i: usize = 0;
-        while i < self.offset {
+        while i < offset {
             let byte = self.input.utf8.get(i).unwrap();
             if byte < 128 || byte >= 192 { position = position + 1; }
             i = i + 1;
         }
-        perform Error::raise<JsonError>(JsonError::InvalidJson(
-            message + " at character " + std.text.from_usize(position)
-        ));
+        perform Error::raise<JsonReadError>(JsonReadError {
+            reason= message + " at character " + std.text.from_usize(position),
+            failure= JsonFailure { kind= kind, path= self.path, offset= Some(offset) },
+        });
     }
 
     flow peek(self) -> Option<char> ![] {
@@ -37,7 +57,7 @@ impl JsonReader {
         self.offset = self.offset + 1;
     }
 
-    flow take(var self) -> char ![Error<JsonError>] {
+    flow take(var self) -> char ![Error<JsonReadError>] {
         let scalar = match self.peek() {
             Some(value) => value,
             None => self.fail("unexpected end of JSON"),
@@ -58,13 +78,14 @@ impl JsonReader {
         self.offset = offset;
     }
 
-    flow expect(var self, expected: char) -> unit ![Error<JsonError>] {
-        if self.take() != expected {
+    flow expect(var self, expected: char) -> unit ![Error<JsonReadError>] {
+        if self.peek() != Some(expected) {
             self.fail("unexpected JSON character");
         }
+        self.advance_ascii();
     }
 
-    flow document(var self) -> JsonValue ![Error<JsonError>] {
+    flow document(var self) -> JsonValue ![Error<JsonReadError>] {
         let value = self.value();
         self.whitespace();
         if self.offset != self.input.length {
@@ -73,9 +94,38 @@ impl JsonReader {
         return value;
     }
 
-    flow value(var self) -> JsonValue ![Error<JsonError>] {
+    flow child(var self, step: JsonStep) -> JsonValue ![Error<JsonReadError>] {
+        let parent = self.path;
+        self.path = parent.push(step);
         self.whitespace();
-        return match self.peek() {
+        let start = self.offset;
+        let value = self.value();
+        self.path = parent;
+        if parent.length == 0 {
+            let found = match self.select {
+                Some(JsonStep::Index(index)) => match step { JsonStep::Index(i) => i == index, _ => false },
+                Some(JsonStep::Field(key)) => match step { JsonStep::Field(k) => k == key, _ => false },
+                None => false,
+            };
+            if found { self.selected = Some((start, self.offset)); }
+        }
+        return value;
+    }
+
+    flow value(var self) -> JsonValue ![Error<JsonReadError>] {
+        self.whitespace();
+        let first = self.peek();
+        match self.limits {
+            Some(limits) => {
+                let container = first == Some('[') || first == Some('{');
+                if self.count >= limits.max_values || (container && self.path.length >= limits.max_depth) {
+                    self.reject(JsonFailureKind::LimitExceeded, self.offset, "JSON limit exceeded");
+                }
+                self.count = self.count + 1;
+            },
+            None => {},
+        };
+        return match first {
             Some('n') => self.literal("null", JsonValue::Null),
             Some('t') => self.literal("true", JsonValue::Bool(true)),
             Some('f') => self.literal("false", JsonValue::Bool(false)),
@@ -94,14 +144,14 @@ impl JsonReader {
         };
     }
 
-    flow literal(var self, spelling: string, value: JsonValue) -> JsonValue ![Error<JsonError>] {
+    flow literal(var self, spelling: string, value: JsonValue) -> JsonValue ![Error<JsonReadError>] {
         for scalar in std.text.chars(spelling) {
             self.expect(scalar);
         }
         return value;
     }
 
-    flow string(var self) -> string ![Error<JsonError>] {
+    flow string(var self) -> string ![Error<JsonReadError>] {
         self.expect('"');
         let input = self.input;
         let first = self.offset;
@@ -120,7 +170,8 @@ impl JsonReader {
                 text = text + span;
             }
             if delimiter == 34 { return text; }
-            if delimiter < 32 { self.fail("unescaped control character in JSON string"); }
+            if delimiter < 32 { self.reject(JsonFailureKind::Syntax, end, "unescaped control character in JSON string"); }
+            let escape_at = self.offset;
             let escaped = self.take();
             let decoded = match escaped {
                 '"' => char { bits= 34 },
@@ -148,16 +199,17 @@ impl JsonReader {
                     };
                     decoded
                 },
-                _ => self.fail("invalid JSON string escape"),
+                _ => self.reject(JsonFailureKind::Syntax, escape_at, "invalid JSON string escape"),
             };
             text = text + std.text.from_char(decoded);
         }
     }
 
-    flow hex_quad(var self) -> u32 ![Error<JsonError>] {
+    flow hex_quad(var self) -> u32 ![Error<JsonReadError>] {
         var code: u32 = 0;
         var count: usize = 0;
         while count < 4 {
+            let digit_at = self.offset;
             let scalar = self.take();
             let digit = scalar.to_u32();
             code = code * 16 + if scalar >= '0' && scalar <= '9' {
@@ -167,14 +219,14 @@ impl JsonReader {
             } else if scalar >= 'A' && scalar <= 'F' {
                 digit - 55
             } else {
-                self.fail("invalid hexadecimal JSON escape")
+                self.reject(JsonFailureKind::Syntax, digit_at, "invalid hexadecimal JSON escape")
             };
             count = count + 1;
         }
         return code;
     }
 
-    flow array(var self) -> JsonValue ![Error<JsonError>] {
+    flow array(var self) -> JsonValue ![Error<JsonReadError>] {
         self.expect('[');
         self.whitespace();
         var output: Array<JsonValue> = [];
@@ -182,18 +234,21 @@ impl JsonReader {
             self.advance_ascii();
             return JsonValue::Array(output);
         }
+        var index: usize = 0;
         while true {
-            output = output.push(self.value());
+            let element = if self.limits.is_none() && !self.tokens { self.value() } else { self.child(JsonStep::Index(index)) };
+            if !self.tokens { output = output.push(element); }
+            index = index + 1;
             self.whitespace();
-            match self.take() {
-                ']' => { return JsonValue::Array(output); },
-                ',' => {},
+            match self.peek() {
+                Some(']') => { self.advance_ascii(); return JsonValue::Array(output); },
+                Some(',') => { self.advance_ascii(); },
                 _ => self.fail("expected comma or closing array bracket"),
             };
         }
     }
 
-    flow object(var self) -> JsonValue ![Error<JsonError>] {
+    flow object(var self) -> JsonValue ![Error<JsonReadError>] {
         self.expect('{');
         self.whitespace();
         var output: Map<string, JsonValue> = {};
@@ -206,12 +261,12 @@ impl JsonReader {
             let key = self.string();
             self.whitespace();
             self.expect(':');
-            let value = self.value();
-            output = output.insert(key, value);
+            let value = if self.limits.is_none() && !self.tokens { self.value() } else { self.child(JsonStep::Field(key)) };
+            if !self.tokens { output = output.insert(key, value); }
             self.whitespace();
-            match self.take() {
-                '}' => { return JsonValue::Object(output); },
-                ',' => {},
+            match self.peek() {
+                Some('}') => { self.advance_ascii(); return JsonValue::Object(output); },
+                Some(',') => { self.advance_ascii(); },
                 _ => self.fail("expected comma or closing object brace"),
             };
         }
@@ -229,7 +284,7 @@ impl JsonReader {
         return self.offset - start;
     }
 
-    flow number(var self) -> JsonValue ![Error<JsonError>] {
+    flow number(var self) -> JsonValue ![Error<JsonReadError>] {
         let start = self.offset;
         if self.peek() == Some('-') { self.advance_ascii(); }
         let initial = self.take();
@@ -246,13 +301,14 @@ impl JsonReader {
             if sign == Some('+') || sign == Some('-') { self.advance_ascii(); }
             if self.digits() == 0 { self.fail("expected exponent digits"); }
         }
+        if self.tokens { return JsonValue::Null; }
         let text = std.text.get_byte_slice(self.input, [start, self.offset)).unwrap();
         let value = match std.text.parse_f64(text) {
             Ok(value) => value,
-            Err(_) => self.fail("JSON number is outside f64 range"),
+            Err(_) => self.reject(JsonFailureKind::OutOfRange, start, "JSON number is outside f64 range"),
         };
         if value.bits % 9223372036854775808 >= 9218868437227405312 {
-            self.fail("JSON number is not finite");
+            self.reject(JsonFailureKind::OutOfRange, start, "JSON number is not finite");
         }
         return JsonValue::Number(value);
     }

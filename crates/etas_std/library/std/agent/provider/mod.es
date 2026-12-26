@@ -69,24 +69,38 @@ impl Wire {
             Some(limit) => Ok(std.text.strip_suffix(body, "}").unwrap() + ",\"max_tokens\":" + std.text.from_u64(limit) + "}"),
         };
     }
-    flow count(obj: JsonValue, name: string) -> Result<Option<u64>, string> ![] {
-        return match Wire::get(obj, name) {
-            None => Ok(None),
-            Some(JsonValue::Null) => Ok(None),
-            Some(JsonValue::Number(n)) => match std.text.parse_u64(std.text.from_f64(n)) {
-                Ok(total) => Ok(Some(total)),
-                Err(_) => Err("invalid provider token count"),
+    flow count(obj: std.json.JsonView, name: string) -> Result<Option<u64>, string> ![] {
+        let field = match obj.get(name) {
+            Ok(value) => value,
+            Err(error) => match error.kind {
+                std.json.JsonFailureKind::Missing => { return Ok(None); },
+                _ => { return Err("invalid provider usage"); },
             },
-            _ => Err("invalid provider token count"),
+        };
+        if field.is_null() { return Ok(None); }
+        return match field.as_u64() {
+            Ok(total) => Ok(Some(total)),
+            Err(_) => Err("invalid provider token count"),
         };
     }
-    flow usage(body: JsonValue, input: string, output: string) -> Result<(Option<u64>, Option<u64>), string> ![] {
-        let usage = match Wire::get(body, "usage") {
-            None => { return Ok((None, None)); },
-            Some(JsonValue::Null) => { return Ok((None, None)); },
-            Some(JsonValue::Object(fields)) => JsonValue::Object(fields),
-            _ => { return Err("invalid provider usage"); },
+    flow usage(body: string, input: string, output: string) -> Result<(Option<u64>, Option<u64>), string> ![] {
+        // Counts must come from the original tokens: JsonValue rounds numbers to f64.
+        // The already received body bounds both nesting depth and the value count.
+        let limits = std.json.JsonLimits {
+            max_bytes= body.length, max_depth= body.length, max_values= body.length,
         };
+        let root = match std.json.view(body, limits) {
+            Ok(value) => value,
+            Err(_) => { return Err("invalid JSON in provider response"); },
+        };
+        let usage = match root.get("usage") {
+            Ok(value) => value,
+            Err(error) => match error.kind {
+                std.json.JsonFailureKind::Missing => { return Ok((None, None)); },
+                _ => { return Err("invalid provider usage"); },
+            },
+        };
+        if usage.is_null() { return Ok((None, None)); }
         let received = match Wire::count(usage, input) {
             Ok(count) => count,
             Err(error) => { return Err(error); },
@@ -99,16 +113,16 @@ impl Wire {
 }
 
 // The runtime chooses an authorized route. Its protocol is ordinary guest data.
-public enum Provider { OpenAI, Anthropic }
+enum Provider { OpenAI, Anthropic }
 
 impl Provider {
-    public flow encode(self, request: ProviderRequest) -> Result<string, string> ![] {
+    flow encode(self, request: ProviderRequest) -> Result<string, string> ![] {
         return match self {
             Provider::OpenAI => OpenAI::encode(request),
             Provider::Anthropic => Anthropic::encode(request),
         };
     }
-    public flow decode(self, body: string) -> Result<ProviderResponse, string> ![] {
+    flow decode(self, body: string) -> Result<ProviderResponse, string> ![] {
         return match self {
             Provider::OpenAI => OpenAI::decode(body),
             Provider::Anthropic => Anthropic::decode(body),

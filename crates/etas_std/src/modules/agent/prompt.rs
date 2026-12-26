@@ -26,7 +26,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             StdDecl::Type(decl),
             "Agent prompt support declaration.",
         );
-        if matches!(name, "Prompt" | "PromptPart" | "PromptEncode") {
+        if matches!(name, "Prompt" | "PromptEncode") {
             builder.prelude(name, symbol);
         }
     }

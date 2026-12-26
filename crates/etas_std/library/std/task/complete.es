@@ -1,23 +1,35 @@
 module std.task;
 
-import std.runtime.limits.{Limit, Concurrency};
+import std.runtime.limits.{Limit, Concurrency, Iterations};
 import std.collections.OrderedSet;
+
+public enum TaskError {
+    EmptyRace,
+    InvalidConcurrency,
+    InvalidLimit,
+}
 
 impl Scope {
     // Duplicate caps compose by minimum. Check every cap before admitting
     // any work, even when the input is empty.
-    flow concurrency(limits: Array<Limit>, count: usize) -> usize ![] {
+    flow concurrency(limits: Array<Limit>, count: usize) -> usize ![Error<TaskError>] {
         var width = count;
+        var needs_budget = false;
         for limit in limits {
             match limit {
                 Concurrency(n) => {
                     if n == 0 || n > 65536 {
-                        std.core.abort("Concurrency must be between 1 and 65536");
+                        return perform Error<TaskError>::raise(TaskError::InvalidConcurrency);
                     }
                     if n < width { width = n; }
                 },
-                _ => { std.core.abort("unsupported task limit"); },
+                Iterations(_) => { return perform Error<TaskError>::raise(TaskError::InvalidLimit); },
+                _ => { needs_budget = true; },
             };
+        }
+        // Finish validation before asking the target to enforce a group budget.
+        if count != 0 && needs_budget {
+            std.core.abort("the target does not provide shared task budgets");
         }
         return width;
     }
@@ -51,7 +63,7 @@ impl Scope {
 // its cap, consume one such event per additional start, in completion order.
 // Await in source order only after the last root has been admitted.
 public flow join<A, B, effect E>(jobs: (() -> A ![E], () -> B ![E]), limits: Array<Limit> = [])
-    -> (A, B) ![E] {
+    -> (A, B) ![E, Error<TaskError>, Error<BudgetExceeded>] {
     let (job_a, job_b) = jobs;
     if limits.length != 0 {
         let width = Scope::concurrency(limits, 2);
@@ -70,7 +82,7 @@ public flow join<A, B, effect E>(jobs: (() -> A ![E], () -> B ![E]), limits: Arr
 }
 
 public flow join<A, B, C, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C ![E]), limits: Array<Limit> = [])
-    -> (A, B, C) ![E] {
+    -> (A, B, C) ![E, Error<TaskError>, Error<BudgetExceeded>] {
     let (job_a, job_b, job_c) = jobs;
     if limits.length != 0 {
         let width = Scope::concurrency(limits, 3);
@@ -102,7 +114,7 @@ public flow join<A, B, C, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C !
 }
 
 public flow join<A, B, C, D, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> C ![E], () -> D ![E]), limits: Array<Limit> = [])
-    -> (A, B, C, D) ![E] {
+    -> (A, B, C, D) ![E, Error<TaskError>, Error<BudgetExceeded>] {
     let (job_a, job_b, job_c, job_d) = jobs;
     if limits.length != 0 {
         let width = Scope::concurrency(limits, 4);
@@ -141,7 +153,7 @@ public flow join<A, B, C, D, effect E>(jobs: (() -> A ![E], () -> B ![E], () -> 
     });
 }
 
-public flow join<T, effect E>(jobs: Array<() -> T ![E]>, limits: Array<Limit> = []) -> Array<T> ![E] {
+public flow join<T, effect E>(jobs: Array<() -> T ![E]>, limits: Array<Limit> = []) -> Array<T> ![E, Error<TaskError>, Error<BudgetExceeded>] {
     if limits.length != 0 {
         let width = Scope::concurrency(limits, jobs.length);
         if width < jobs.length {
@@ -164,7 +176,7 @@ public flow join<T, effect E>(jobs: Array<() -> T ![E]>, limits: Array<Limit> = 
     });
 }
 
-public flow collect<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> Array<Result<T, X>> ![E] {
+public flow collect<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> Array<Result<T, X>> ![E, Error<TaskError>, Error<BudgetExceeded>] {
     if limits.length != 0 {
         let width = Scope::concurrency(limits, jobs.length);
         if width < jobs.length {
@@ -187,19 +199,19 @@ public flow collect<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits:
     });
 }
 
-public flow map_concurrent<A, B, effect E>(values: Array<A>, transform: (A) -> B ![E], limits: Array<Limit> = []) -> Array<B> ![E] {
+public flow map_concurrent<A, B, effect E>(values: Array<A>, f: (A) -> B ![E], limits: Array<Limit> = []) -> Array<B> ![E, Error<TaskError>, Error<BudgetExceeded>] {
     if limits.length != 0 {
         let width = Scope::concurrency(limits, values.length);
         if width < values.length {
             return Scope::map_bounded(values.length, width, (i: usize) => {
-                return transform(values.get(i).unwrap());
+                return f(values.get(i).unwrap());
             });
         }
     }
     return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<B, ![E]>> = [];
         for value in values {
-            tasks = tasks.push(start(() => transform(value)));
+            tasks = tasks.push(start(() => f(value)));
         }
         var output: Array<B> = [];
         for task in tasks {
@@ -209,20 +221,20 @@ public flow map_concurrent<A, B, effect E>(values: Array<A>, transform: (A) -> B
     });
 }
 
-public flow map_concurrent_collect<A, B, X, effect E>(values: Array<A>, transform: (A) -> B ![Error<X>, E], limits: Array<Limit> = [])
-    -> Array<Result<B, X>> ![E] {
+public flow map_concurrent_collect<A, B, X, effect E>(values: Array<A>, f: (A) -> B ![Error<X>, E], limits: Array<Limit> = [])
+    -> Array<Result<B, X>> ![E, Error<TaskError>, Error<BudgetExceeded>] {
     if limits.length != 0 {
         let width = Scope::concurrency(limits, values.length);
         if width < values.length {
             return Scope::map_bounded(values.length, width, (i: usize) => {
-                return transform(values.get(i).unwrap())?;
+                return f(values.get(i).unwrap())?;
             });
         }
     }
     return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<B, X>, ![E]>> = [];
         for value in values {
-            tasks = tasks.push(start(() => transform(value)?));
+            tasks = tasks.push(start(() => f(value)?));
         }
         var output: Array<Result<B, X>> = [];
         for task in tasks {
@@ -232,7 +244,7 @@ public flow map_concurrent_collect<A, B, X, effect E>(values: Array<A>, transfor
     });
 }
 
-public flow try_join<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> Result<Array<T>, X> ![E] {
+public flow try_join<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> Result<Array<T>, X> ![E, Error<TaskError>, Error<BudgetExceeded>] {
     let width = if limits.length == 0 { jobs.length } else { Scope::concurrency(limits, jobs.length) };
     return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<T, X>, ![E]>> = [];
@@ -298,9 +310,9 @@ public flow try_join<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits
     });
 }
 
-public flow race<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> T ![Error<X>, E] {
+public flow race<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Array<Limit> = []) -> T ![Error<X>, E, Error<TaskError>, Error<BudgetExceeded>] {
     let width = if limits.length == 0 { jobs.length } else { Scope::concurrency(limits, jobs.length) };
-    if jobs.length == 0 { std.core.abort("race requires at least one job"); }
+    if jobs.length == 0 { return perform Error<TaskError>::raise(TaskError::EmptyRace); }
     let result: Result<T, X> = Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
         var tasks: Array<Task<Result<T, X>, ![E]>> = [];
         var roots: std.collections.OrderedMap<u64, usize> = std.collections.OrderedMap::new();
@@ -344,4 +356,118 @@ public flow race<T, X, effect E>(jobs: Array<() -> T ![Error<X>, E]>, limits: Ar
         Ok(value) => value,
         Err(error) => perform Error::raise<X>(error),
     };
+}
+
+public flow join(jobs: unit, limits: Array<Limit> = []) -> unit ![Error<TaskError>, Error<BudgetExceeded>] {
+    Scope::concurrency(limits, 0);
+    return ();
+}
+
+public flow collect(jobs: unit, limits: Array<Limit> = []) -> unit ![Error<TaskError>, Error<BudgetExceeded>] {
+    Scope::concurrency(limits, 0);
+    return ();
+}
+
+public flow try_join<X>(jobs: unit, limits: Array<Limit> = []) -> Result<unit, X> ![Error<TaskError>, Error<BudgetExceeded>] {
+    Scope::concurrency(limits, 0);
+    return Ok(());
+}
+
+// Pack heterogeneous roots into one private sum so try_join uses the
+// same admission, cancellation and primary-error policy as the array form.
+enum BranchValue<A, B, C, D> { First(A), Second(B), Third(C), Fourth(D) }
+
+public flow collect<A, B, X, effect E>(jobs: (() -> A ![Error<X>, E], () -> B ![Error<X>, E]), limits: Array<Limit> = [])
+    -> (Result<A, X>, Result<B, X>) ![E, Error<TaskError>, Error<BudgetExceeded>] {
+    let (a, b) = jobs;
+    return join((() => a()?, () => b()?), limits = limits);
+}
+
+public flow try_join<A, B, X, effect E>(jobs: (() -> A ![Error<X>, E], () -> B ![Error<X>, E]), limits: Array<Limit> = [])
+    -> Result<(A, B), X> ![E, Error<TaskError>, Error<BudgetExceeded>] {
+    let (a, b) = jobs;
+    let branches: Array<() -> BranchValue<A, B, unit, unit> ![Error<X>, E]> = [
+        () => BranchValue::First(a()),
+        () => BranchValue::Second(b()),
+    ];
+    return match try_join<BranchValue<A, B, unit, unit>, X>(branches, limits = limits) {
+        Err(error) => Err(error),
+        Ok(values) => match (values.get(0).unwrap(), values.get(1).unwrap()) {
+            (BranchValue::First(a), BranchValue::Second(b)) => Ok((a, b)),
+            _ => std.core.abort("task results out of input order"),
+        },
+    };
+}
+
+public flow collect<A, B, C, X, effect E>(jobs: (() -> A ![Error<X>, E], () -> B ![Error<X>, E], () -> C ![Error<X>, E]), limits: Array<Limit> = [])
+    -> (Result<A, X>, Result<B, X>, Result<C, X>) ![E, Error<TaskError>, Error<BudgetExceeded>] {
+    let (a, b, c) = jobs;
+    return join((() => a()?, () => b()?, () => c()?), limits = limits);
+}
+
+public flow try_join<A, B, C, X, effect E>(jobs: (() -> A ![Error<X>, E], () -> B ![Error<X>, E], () -> C ![Error<X>, E]), limits: Array<Limit> = [])
+    -> Result<(A, B, C), X> ![E, Error<TaskError>, Error<BudgetExceeded>] {
+    let (a, b, c) = jobs;
+    let branches: Array<() -> BranchValue<A, B, C, unit> ![Error<X>, E]> = [
+        () => BranchValue::First(a()),
+        () => BranchValue::Second(b()),
+        () => BranchValue::Third(c()),
+    ];
+    return match try_join<BranchValue<A, B, C, unit>, X>(branches, limits = limits) {
+        Err(error) => Err(error),
+        Ok(values) => match (values.get(0).unwrap(), values.get(1).unwrap(), values.get(2).unwrap()) {
+            (BranchValue::First(a), BranchValue::Second(b), BranchValue::Third(c)) => Ok((a, b, c)),
+            _ => std.core.abort("task results out of input order"),
+        },
+    };
+}
+
+public flow collect<A, B, C, D, X, effect E>(jobs: (() -> A ![Error<X>, E], () -> B ![Error<X>, E], () -> C ![Error<X>, E], () -> D ![Error<X>, E]), limits: Array<Limit> = [])
+    -> (Result<A, X>, Result<B, X>, Result<C, X>, Result<D, X>) ![E, Error<TaskError>, Error<BudgetExceeded>] {
+    let (a, b, c, d) = jobs;
+    return join((() => a()?, () => b()?, () => c()?, () => d()?), limits = limits);
+}
+
+public flow try_join<A, B, C, D, X, effect E>(jobs: (() -> A ![Error<X>, E], () -> B ![Error<X>, E], () -> C ![Error<X>, E], () -> D ![Error<X>, E]), limits: Array<Limit> = [])
+    -> Result<(A, B, C, D), X> ![E, Error<TaskError>, Error<BudgetExceeded>] {
+    let (a, b, c, d) = jobs;
+    let branches: Array<() -> BranchValue<A, B, C, D> ![Error<X>, E]> = [
+        () => BranchValue::First(a()),
+        () => BranchValue::Second(b()),
+        () => BranchValue::Third(c()),
+        () => BranchValue::Fourth(d()),
+    ];
+    return match try_join<BranchValue<A, B, C, D>, X>(branches, limits = limits) {
+        Err(error) => Err(error),
+        Ok(values) => match (values.get(0).unwrap(), values.get(1).unwrap(), values.get(2).unwrap(), values.get(3).unwrap()) {
+            (BranchValue::First(a), BranchValue::Second(b), BranchValue::Third(c), BranchValue::Fourth(d)) => Ok((a, b, c, d)),
+            _ => std.core.abort("task results out of input order"),
+        },
+    };
+}
+
+public flow race<T>(jobs: Array<() -> T ![]>, limits: Array<Limit> = []) -> T ![Error<TaskError>, Error<BudgetExceeded>] {
+    let width = Scope::concurrency(limits, jobs.length);
+    if jobs.length == 0 { return perform Error<TaskError>::raise(TaskError::EmptyRace); }
+    return Scope::inherit((scheduler: std.task.scheduler.SchedulerHandle) => {
+        var tasks: Array<Task<T, ![]>> = [];
+        var roots: std.collections.OrderedMap<u64, usize> = std.collections.OrderedMap::new();
+        while tasks.length < width {
+            let job = jobs.get(tasks.length).unwrap();
+            let task: Task<T, ![]> = start<T, ![]>(job);
+            roots = roots.insert(task.id, tasks.length);
+            tasks = tasks.push(task);
+        }
+        while true {
+            let event = scheduler.next_completion();
+            let index = match roots.get(event.task) {
+                Some(index) => index,
+                None => { continue; },
+            };
+            let value = await<T, ![]>(tasks.get(index).unwrap());
+            for task in tasks { scheduler.cancel<T, ![]>(task); }
+            return value;
+        }
+        std.core.abort("race exhausted without a terminal event")
+    });
 }

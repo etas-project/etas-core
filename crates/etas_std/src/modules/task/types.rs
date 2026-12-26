@@ -1,9 +1,25 @@
 use crate::{
-    RuntimeTypeRole, StdDecl, StdGenericParam, StdRegistryBuilder, StdSymbolKind, TypeDecl,
-    TypeDeclKind,
+    FlowDecl, RuntimeTypeRole, StdDecl, StdGenericParam, StdRegistryBuilder, StdSymbolKind,
+    TypeDecl, TypeDeclKind,
 };
 
 pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModuleId) {
+    let owner = builder.symbol(
+        module,
+        "TaskError",
+        StdSymbolKind::Type,
+        StdDecl::Type(TypeDecl::generic("TaskError", &[], TypeDeclKind::Enum)),
+        "Recoverable task admission errors and the empty race outcome.",
+    );
+    for name in ["EmptyRace", "InvalidConcurrency", "InvalidLimit"] {
+        builder
+            .enum_constructor(
+                owner,
+                FlowDecl::pure(name, &[], "std.task.TaskError"),
+                "A recoverable task group failure.",
+            )
+            .expect("TaskError owner is registered");
+    }
     for (name, params, role, docs) in [
         (
             "Task",
@@ -24,7 +40,7 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
             "Affine continuation token consumed by a scheduler transfer.",
         ),
     ] {
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
@@ -35,6 +51,5 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
             ),
             docs,
         );
-        builder.prelude(name, symbol);
     }
 }

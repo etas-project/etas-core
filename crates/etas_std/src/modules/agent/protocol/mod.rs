@@ -12,6 +12,16 @@ pub(super) fn register(builder: &mut StdRegistryBuilder) -> (StdModuleId, StdSym
         &["std", "agent"],
         "Checked agent interaction and transparent protocol values.",
     );
+    for name in ["Active", "Autonomous"] {
+        let symbol = builder.symbol(
+            module,
+            name,
+            StdSymbolKind::Type,
+            StdDecl::Type(TypeDecl::generic(name, &[], TypeDeclKind::Spec)),
+            "Standard agent lifecycle spec.",
+        );
+        builder.prelude(name, symbol);
+    }
     turn::register(builder, module);
     let tool_ref = tool::register(builder, module);
     decision::register(builder, module);

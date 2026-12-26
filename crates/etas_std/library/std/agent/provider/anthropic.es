@@ -2,7 +2,7 @@ module std.agent.provider;
 
 import std.json.JsonValue;
 
-public type Anthropic = {};
+type Anthropic = {};
 
 impl Anthropic {
     flow message(message: ProviderMessage) -> Result<JsonValue, string> ![] {
@@ -73,7 +73,7 @@ impl Anthropic {
         }));
     }
 
-    public flow encode(request: ProviderRequest) -> Result<string, string> ![] {
+    flow encode(request: ProviderRequest) -> Result<string, string> ![] {
         if request.max_tokens.is_none() {
             return Err("Anthropic-compatible model adapter requires max_output_tokens");
         }
@@ -138,12 +138,12 @@ impl Anthropic {
         return Wire::request(body, request.max_tokens);
     }
 
-    public flow decode(body: string) -> Result<ProviderResponse, string> ![] {
+    flow decode(body: string) -> Result<ProviderResponse, string> ![] {
         let response = match Wire::parse(body) {
             Ok(root) => root,
             Err(_) => { return Err("Anthropic-compatible response is not valid JSON"); },
         };
-        let (input_tokens, output_tokens) = match Wire::usage(response, "input_tokens", "output_tokens") {
+        let (input_tokens, output_tokens) = match Wire::usage(body, "input_tokens", "output_tokens") {
             Ok(counts) => counts,
             Err(error) => { return Err(error); },
         };

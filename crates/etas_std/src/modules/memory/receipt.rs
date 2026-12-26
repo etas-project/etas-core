@@ -45,14 +45,13 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
                     .collect(),
             ),
         );
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
             StdDecl::Type(decl),
             "Typed storage receipt evidence.",
         );
-        builder.prelude(name, symbol);
     }
     enumeration(
         builder,
@@ -104,7 +103,6 @@ fn enumeration(
         StdDecl::Type(TypeDecl::generic(name, &[], TypeDeclKind::Enum)),
         "Closed storage evidence.",
     );
-    builder.prelude(name, owner);
     for (variant, params) in variants {
         builder
             .enum_constructor(

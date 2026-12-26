@@ -46,7 +46,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             StdDecl::Type(TypeDecl::generic(name, &[], TypeDeclKind::Support)),
             "Standard runtime error support type.",
         );
-        if name != "IOError" {
+        if matches!(name, "BudgetExceeded" | "IndexError") {
             builder.prelude(name, symbol);
         }
     }

@@ -1,7 +1,7 @@
 use crate::{
     FlowDecl, FlowSourceMethodOperation, IntrinsicDescriptor, IntrinsicPurity, StdDecl,
-    StdEffectRef, StdGenericParam, StdRecordField, StdRegistryBuilder, StdStaticArg, StdSymbolKind,
-    StdType, TypeDecl, TypeDeclKind, intrinsic,
+    StdGenericParam, StdRecordField, StdRegistryBuilder, StdSymbolKind, StdType, TypeDecl,
+    TypeDeclKind, intrinsic,
 };
 
 pub fn register(builder: &mut StdRegistryBuilder) {
@@ -18,14 +18,14 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         let mut decl = TypeDecl::generic(name, params, TypeDeclKind::Support);
         if name == "Message" {
             decl = decl.with_representation(record(&[
-                ("body", "T"),
-                ("content", "T"),
                 ("id", "std.agent.message.MessageId"),
-                ("from", "Option[std.agent.message.Participant]"),
+                ("from", "std.agent.message.Participant"),
+                ("to", "std.agent.message.Participant"),
                 ("role", "std.agent.message.Role"),
+                ("content", "T"),
                 ("session", "Option[std.agent.session.SessionId]"),
+                ("provenance", "std.agent.message.Provenance"),
                 ("created_at", "std.runtime.time.Time"),
-                ("provenance", "Option[std.agent.message.Provenance]"),
             ]));
         }
         if name == "Provenance" {
@@ -58,31 +58,18 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         ),
         (
             "with_session",
-            &["Message[T]", "SessionConfig"][..],
+            &["Message[T]", "std.agent.session.SessionId"][..],
             "Message[T]",
-            "Attach a runtime session configuration to a typed message.",
+            "Return a copy associated with a session ID without writing history.",
         ),
     ] {
-        let requested_actions = if name == "with_session" {
-            vec![StdEffectRef::with_args(
-                &["Memory", "write"],
-                vec![StdStaticArg::path(&[
-                    "std",
-                    "agent",
-                    "session",
-                    "SessionId",
-                ])],
-            )]
-        } else {
-            Vec::new()
-        };
         let decl = FlowDecl::with_type_params_actions(
             name,
             &[StdGenericParam::new("T")],
             params,
             output,
             &[],
-            &requested_actions,
+            &[],
         );
         let (decl, id) = match name {
             "new" => (
@@ -108,7 +95,8 @@ pub fn register(builder: &mut StdRegistryBuilder) {
                 )
             }
             "with_session" => (
-                decl.with_type_member_method("Message[T]", name),
+                decl.with_intrinsic_value_method(StdType::parse("Message[T]"), name)
+                    .with_method_owner_parameters(&["T"]),
                 intrinsic::runtime::MESSAGE_WITH_SESSION,
             ),
             _ => unreachable!("message API declaration"),
@@ -122,11 +110,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             Some(IntrinsicDescriptor::runtime(
                 id,
                 &["std", "agent", "message", name],
-                if requested_actions.is_empty() {
-                    IntrinsicPurity::Pure
-                } else {
-                    IntrinsicPurity::Runtime
-                },
+                IntrinsicPurity::Pure,
             )),
         );
     }

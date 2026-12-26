@@ -37,14 +37,20 @@ public effect Console extends FileIO {
     action stdout_write(text: string) -> unit ![Error<std.io.IOError>];
     @default_handler
     action stderr_write(text: string) -> unit ![Error<std.io.IOError>];
+    @default_handler
+    action stdin_read_line_limited(max_bytes: usize) -> string ![Error<std.io.IOError>];
+    @default_handler
+    action stdin_read_all_limited(max_bytes: usize) -> string ![Error<std.io.IOError>];
+    @default_handler
+    action stdout_flush() -> unit ![Error<std.io.IOError>];
+    @default_handler
+    action stderr_flush() -> unit ![Error<std.io.IOError>];
 }
 
 @std.role("std.effects.Command")
 public effect Command {
     @default_handler
     action read<Capability0: std.host.command.CommandHandle>(handle: std.host.command.CommandHandle, max_bytes: usize) -> std.host.command.CommandEvent ![];
-    @default_handler
-    action reconnect<Capability0: std.host.sandbox.SandboxProfile>(id: string, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandHandle ![];
     @default_handler
     action run<Capability0: std.host.sandbox.SandboxProfile>(command: std.host.command.Command, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandResult ![Error<std.io.IOError>];
     @default_handler
@@ -156,4 +162,17 @@ public effect Terminal extends FileIO {
     action write(session: std.terminal.TerminalSession, data: bytes) -> unit ![Error<std.terminal.TerminalError>];
     @default_handler
     action flush(session: std.terminal.TerminalSession) -> unit ![Error<std.terminal.TerminalError>];
+}
+
+// Neither environment observations nor log delivery inherit console grants.
+public effect Env {
+    @default_handler
+    action get(name: string) -> Option<string> ![Error<std.io.IOError>];
+    @default_handler
+    action platform() -> std.env.Platform ![Error<std.io.IOError>];
+}
+
+public effect Log {
+    @default_handler
+    action emit(level: std.log.Level, message: string, fields: Map<string, string>) -> unit ![Error<std.io.IOError>];
 }

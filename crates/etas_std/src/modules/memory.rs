@@ -22,16 +22,15 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         ("MemorySelection", &["V"][..]),
         ("MemoryTransaction", &[][..]),
     ] {
-        let symbol = builder.symbol(
+        builder.symbol(
             module,
             name,
             StdSymbolKind::Type,
             StdDecl::Type(TypeDecl::generic(name, params, TypeDeclKind::Support)),
             "Typed persistent memory support type.",
         );
-        builder.prelude(name, symbol);
     }
-    let version_symbol = builder.symbol(
+    builder.symbol(
         module,
         "MemoryVersion",
         StdSymbolKind::Type,
@@ -45,8 +44,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         ),
         "Typed persistent memory version token.",
     );
-    builder.prelude("MemoryVersion", version_symbol);
-    let conflict_symbol = builder.symbol(
+    builder.symbol(
         module,
         "MemoryConflict",
         StdSymbolKind::Type,
@@ -70,7 +68,6 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         ),
         "Typed persistent memory conflict information.",
     );
-    builder.prelude("MemoryConflict", conflict_symbol);
     paging::register(builder, module);
     intent::register(builder, module);
     outcome::register(builder, module);
@@ -195,18 +192,6 @@ pub fn register(builder: &mut StdRegistryBuilder) {
             output: StdType::MemorySelection(Box::new(StdType::Var("V".to_owned()))),
             docs: "Build a typed persistent-memory scan over a store.",
             intrinsic_id: intrinsic::runtime::MEMORY_SCAN,
-        },
-    );
-    register_store_flow(
-        builder,
-        module,
-        StoreFlowRegistration {
-            name: "related_to",
-            type_params: &["K", "V", "Q"],
-            params: vec![store_type(), StdType::Var("Q".to_owned())],
-            output: StdType::MemorySelection(Box::new(StdType::Var("V".to_owned()))),
-            docs: "Build a retrieval-oriented memory selection related to the given query value.",
-            intrinsic_id: intrinsic::runtime::MEMORY_RELATED_TO,
         },
     );
     builder.symbol_with_intrinsic(
@@ -426,14 +411,13 @@ fn register_store_flow(
 
 fn memory_effects(name: &str) -> Vec<StdEffectRef> {
     match name {
-        "get" | "get_entry" | "page" | "contains" | "keys" | "select" | "query" | "scan"
-        | "related_to" => {
+        "get" | "get_entry" | "page" | "contains" | "keys" | "select" | "query" | "scan" => {
             vec![store_action("read")]
         }
         "put" | "put_versioned" | "insert" | "delete" | "delete_versioned" | "update" | "clear" => {
             vec![store_action("write")]
         }
-        "upsert" => vec![store_action("read"), store_action("write")],
+        "upsert" => vec![store_action("write")],
         _ => unreachable!("unknown std.memory flow `{name}`"),
     }
 }
@@ -447,12 +431,13 @@ fn store_action(action: &str) -> StdEffectRef {
 
 fn memory_access(name: &str) -> IntrinsicMemoryAccess {
     match name {
-        "get" | "get_entry" | "page" | "contains" | "keys" | "select" | "query" | "scan"
-        | "related_to" => IntrinsicMemoryAccess::ReadFirstArgStore,
+        "get" | "get_entry" | "page" | "contains" | "keys" | "select" | "query" | "scan" => {
+            IntrinsicMemoryAccess::ReadFirstArgStore
+        }
         "put" | "put_versioned" | "insert" | "delete" | "delete_versioned" | "update" | "clear" => {
             IntrinsicMemoryAccess::WriteFirstArgStore
         }
-        "upsert" => IntrinsicMemoryAccess::ReadWriteFirstArgStore,
+        "upsert" => IntrinsicMemoryAccess::WriteFirstArgStore,
         _ => unreachable!("unknown std.memory flow `{name}`"),
     }
 }

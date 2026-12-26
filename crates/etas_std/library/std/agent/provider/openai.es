@@ -2,10 +2,10 @@ module std.agent.provider;
 
 import std.json.JsonValue;
 
-public type OpenAI = {};
+type OpenAI = {};
 
 impl OpenAI {
-    public flow encode(request: ProviderRequest) -> Result<string, string> ![] {
+    flow encode(request: ProviderRequest) -> Result<string, string> ![] {
         var body: Map<string, JsonValue> = { "model" => JsonValue::String(request.model) };
         var messages: Array<JsonValue> = [];
         let require_tool = !request.tools.is_empty() && request.choice != "auto";
@@ -138,12 +138,12 @@ impl OpenAI {
         return { "openai.v1" => JsonValue::Object(fields) };
     }
 
-    public flow decode(body: string) -> Result<ProviderResponse, string> ![] {
+    flow decode(body: string) -> Result<ProviderResponse, string> ![] {
         let root = match Wire::parse(body) {
             Ok(value) => value,
             Err(_) => { return Err("OpenAI-compatible response is not valid JSON"); },
         };
-        let (input, output) = match Wire::usage(root, "prompt_tokens", "completion_tokens") {
+        let (input, output) = match Wire::usage(body, "prompt_tokens", "completion_tokens") {
             Ok(counts) => counts,
             Err(error) => { return Err(error); },
         };

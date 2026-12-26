@@ -37,7 +37,7 @@ pub fn register(builder: &mut StdRegistryBuilder) {
         }),
         "Opaque project-scoped path indexed by its filesystem authority region.",
     );
-    for name in ["FsEntry", "FsStat", "IOError"] {
+    for name in ["FsStat", "IOError"] {
         builder.symbol(
             module,
             name,

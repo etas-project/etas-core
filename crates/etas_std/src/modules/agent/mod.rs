@@ -1,5 +1,4 @@
 mod conversation;
-pub mod group;
 pub mod message;
 pub mod prompt;
 mod protocol;
@@ -15,7 +14,6 @@ pub fn register(builder: &mut StdRegistryBuilder) -> (crate::StdModuleId, crate:
     schema::register(builder);
     message::register(builder);
     session::register(builder);
-    group::register(builder);
     conversation::register(builder);
     (module, tool_ref)
 }
