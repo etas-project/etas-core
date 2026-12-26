@@ -12,13 +12,23 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
             "StorageOperationRef",
             &[][..],
             TypeDeclKind::Support,
-            Some(record(&[("key", "string"), ("fingerprint", "string")])),
+            Some(StdType::Record(vec![
+                StdRecordField::new("key", StdType::parse("string")),
+                StdRecordField::new("fingerprint", StdType::parse("string")),
+            ])),
         ),
         (
             "StorageError",
             &[][..],
             TypeDeclKind::Support,
-            Some(record(&[("code", "string"), ("message", "string")])),
+            Some(StdType::Record(vec![
+                StdRecordField::new("code", StdType::parse("string")),
+                StdRecordField::new("message", StdType::parse("string")),
+                StdRecordField::new(
+                    "operation",
+                    StdType::Option(Box::new(StdType::Named("StorageOperationRef".into()))),
+                ),
+            ])),
         ),
     ] {
         let mut decl = TypeDecl::generic(name, params, kind);
@@ -152,12 +162,4 @@ fn applied(name: &str) -> StdType {
         name: name.into(),
         args: vec![var("K"), var("V")],
     }
-}
-fn record(fields: &[(&str, &str)]) -> StdType {
-    StdType::Record(
-        fields
-            .iter()
-            .map(|(name, ty)| StdRecordField::new(name, StdType::parse(ty)))
-            .collect(),
-    )
 }

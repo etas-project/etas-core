@@ -66,7 +66,7 @@ pub(super) fn register(builder: &mut StdRegistryBuilder, module: crate::StdModul
         builder,
         module,
         "StorageDurability",
-        vec![("Volatile", vec![]), ("SqliteWalFull", vec![])],
+        vec![("Durable", vec![]), ("Volatile", vec![])],
     );
     enumeration(
         builder,
