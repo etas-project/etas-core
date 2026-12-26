@@ -1,5 +1,6 @@
 pub mod anthropic;
 pub mod client;
+pub mod observation;
 pub mod openai;
 mod payload_error;
 pub mod protocol;

@@ -13,6 +13,7 @@ pub struct OperationContext {
     signal: CancelSignal,
     resource_scope: Option<ExecutionScope>,
     model_text: Option<std::sync::Arc<dyn crate::model::stream::ModelTextSink>>,
+    model_observation: Option<std::sync::Arc<crate::model::observation::ModelObservation>>,
     model_timing: Option<crate::model::timing::ModelTimingRecorder>,
 }
 
@@ -28,6 +29,19 @@ impl OperationContext {
 
     pub fn model_text(&self) -> Option<&std::sync::Arc<dyn crate::model::stream::ModelTextSink>> {
         self.model_text.as_ref()
+    }
+
+    /// Attach a fresh observer for one logical model invocation, including retries.
+    pub fn with_model_observation(
+        mut self,
+        observation: std::sync::Arc<crate::model::observation::ModelObservation>,
+    ) -> Self {
+        self.model_observation = Some(observation);
+        self
+    }
+
+    pub(crate) fn model_observation(&self) -> Option<&crate::model::observation::ModelObservation> {
+        self.model_observation.as_deref()
     }
 
     pub fn with_model_timing(
@@ -92,6 +106,9 @@ impl OperationContext {
         let mut context = registration.context().clone();
         context.resource_scope.clone_from(&self.resource_scope);
         context.model_text.clone_from(&self.model_text);
+        context
+            .model_observation
+            .clone_from(&self.model_observation);
         context.model_timing.clone_from(&self.model_timing);
         let task = tokio::spawn(async move {
             if let Err(error) = registration.begin_dispatch() {
@@ -142,6 +159,7 @@ impl OperationContext {
             trace,
             signal,
             resource_scope: None,
+            model_observation: None,
             model_timing: None,
             model_text: None,
         }

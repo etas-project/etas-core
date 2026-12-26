@@ -130,7 +130,11 @@ impl AnthropicProtocolAdapter {
         }
         let decode = || {
             super::with_response_status(
-                decode_anthropic_messages_response(id, &response.body),
+                decode_anthropic_messages_response_observed(
+                    id,
+                    &response.body,
+                    operation.and_then(|op| op.model_observation()),
+                ),
                 response.status,
             )
         };
@@ -374,9 +378,18 @@ fn anthropic_role_text(role: ModelRole) -> Result<&'static str, HostError> {
     }
 }
 
+#[cfg(test)]
 fn decode_anthropic_messages_response(
     id: crate::HostRequestId,
     body: &str,
+) -> Result<ModelResponse, HostError> {
+    decode_anthropic_messages_response_observed(id, body, None)
+}
+
+fn decode_anthropic_messages_response_observed(
+    id: crate::HostRequestId,
+    body: &str,
+    observation: Option<&super::observation::ModelObservation>,
 ) -> Result<ModelResponse, HostError> {
     let value = serde_json::from_str::<Value>(body).map_err(|error| {
         HostError::new(
@@ -385,6 +398,9 @@ fn decode_anthropic_messages_response(
         )
         .with_detail("error", error.to_string())
     })?;
+    if let Some(obs) = observation {
+        obs.observe_usage(&value);
+    }
     Ok(ModelResponse {
         id,
         usage: decode_anthropic_usage(&value)?,

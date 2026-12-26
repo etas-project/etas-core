@@ -137,8 +137,19 @@ impl HttpTransport {
                 opened: false,
             })
         });
-        self.send_json_inner(path, body.to_string(), deadline, operation, stream.as_mut())
-            .await
+        let body = body.to_string();
+        let observation = operation.and_then(|op| op.model_observation());
+        if let Some(obs) = observation {
+            obs.request
+                .get_or_init(|| (body.len(), blake3::hash(body.as_bytes())));
+        }
+        let response = self
+            .send_json_inner(path, body, deadline, operation, stream.as_mut())
+            .await?;
+        if let Some(obs) = observation {
+            obs.status.get_or_init(|| response.status);
+        }
+        Ok(response)
     }
 
     async fn send_json_inner(

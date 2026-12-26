@@ -206,7 +206,11 @@ impl OpenAiProtocolAdapter {
         }
         let decode = || {
             super::with_response_status(
-                decode_openai_chat_response(id, &response.body),
+                decode_openai_chat_response_observed(
+                    id,
+                    &response.body,
+                    operation.and_then(|op| op.model_observation()),
+                ),
                 response.status,
             )
         };
@@ -542,9 +546,18 @@ fn metadata_to_json_object(entries: &[(String, HostValue)]) -> Result<Value, Hos
     Ok(Value::Object(object))
 }
 
+#[cfg(test)]
 fn decode_openai_chat_response(
     id: crate::HostRequestId,
     body: &str,
+) -> Result<ModelResponse, HostError> {
+    decode_openai_chat_response_observed(id, body, None)
+}
+
+fn decode_openai_chat_response_observed(
+    id: crate::HostRequestId,
+    body: &str,
+    observation: Option<&super::observation::ModelObservation>,
 ) -> Result<ModelResponse, HostError> {
     let value = serde_json::from_str::<Value>(body).map_err(|error| {
         HostError::new(
@@ -553,6 +566,9 @@ fn decode_openai_chat_response(
         )
         .with_detail("error", error.to_string())
     })?;
+    if let Some(obs) = observation {
+        obs.observe_usage(&value);
+    }
     Ok(ModelResponse {
         id,
         usage: decode_openai_usage(&value)?,
@@ -907,10 +923,12 @@ mod tests {
         operation.begin_dispatch().unwrap();
         let (send, mut deltas) = mpsc::unbounded_channel();
         let timing = ModelTimingRecorder::new(std::time::Instant::now());
+        let observation = Arc::new(crate::model::observation::ModelObservation::default());
         let ctx = operation
             .context()
             .clone()
             .with_model_text(Arc::new(Reader(send)))
+            .with_model_observation(observation.clone())
             .with_model_timing(timing.clone());
         let mut call = tokio::spawn(async move { adapter.complete_scoped(request, &ctx).await });
         let (socket, _) = tokio::select! {
@@ -935,6 +953,10 @@ mod tests {
         let mut request = vec![0; length];
         peer.read_exact(&mut request).await.unwrap();
         assert_eq!(
+            observation.request(),
+            Some((request.len(), blake3::hash(&request)))
+        );
+        assert_eq!(
             serde_json::from_slice::<Value>(&request).unwrap()["stream"],
             true
         );
@@ -957,6 +979,7 @@ mod tests {
         let timing = timing.completion_dispatched();
         assert_eq!(timing.attempts.len(), 1);
         assert!(timing.first_text_us.is_some());
+        assert_eq!(observation.http_status(), Some(200));
         operation
             .complete(crate::execution::ExternalOutcome::Confirmed, vec![])
             .unwrap();
