@@ -116,6 +116,7 @@ pub struct DiskArtifactStore {
     root: PathBuf,
     objects: PathBuf,
     connection: Connection,
+    read_only: bool,
     options: DiskArtifactStoreOptions,
     policy: DiskArtifactStorePolicy,
     telemetry: RefCell<CacheTelemetry>,
@@ -139,20 +140,50 @@ impl DiskArtifactStore {
         options: DiskArtifactStoreOptions,
         policy: DiskArtifactStorePolicy,
     ) -> CacheResult<Self> {
-        let version_root = root.as_ref().join("v1");
+        Self::connect(root.as_ref(), options, policy, false)
+    }
+
+    /// A missing reader opens an empty, private index. Never create the cache
+    /// tree or update metadata, including recency and corruption cleanup.
+    pub fn open_read_only_with_policy(
+        root: impl AsRef<Path>,
+        options: DiskArtifactStoreOptions,
+        policy: DiskArtifactStorePolicy,
+    ) -> CacheResult<Self> {
+        Self::connect(root.as_ref(), options, policy, true)
+    }
+
+    fn connect(
+        root: &Path,
+        options: DiskArtifactStoreOptions,
+        policy: DiskArtifactStorePolicy,
+        read_only: bool,
+    ) -> CacheResult<Self> {
+        let version_root = root.join("v1");
         let objects = version_root.join("objects");
-        fs::create_dir_all(&objects)?;
-        let connection = Connection::open(version_root.join("cache.sqlite"))?;
+        let index = version_root.join("cache.sqlite");
+        let empty = read_only && !index.try_exists()?;
+        let connection = if empty {
+            Connection::open_in_memory()?
+        } else if read_only {
+            Connection::open_with_flags(index, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?
+        } else {
+            fs::create_dir_all(&objects)?;
+            Connection::open(index)?
+        };
         connection.busy_timeout(policy.busy_timeout)?;
         let store = Self {
             root: version_root,
             objects,
             connection,
+            read_only,
             options,
             policy,
             telemetry: RefCell::new(CacheTelemetry::default()),
         };
-        store.initialize_connection()?;
+        if !read_only || empty {
+            store.initialize_connection()?;
+        }
         Ok(store)
     }
 
@@ -323,12 +354,13 @@ impl DiskArtifactStore {
             return Ok(None);
         }
         // Recency only participates in eviction when a size budget is active.
-        if (self.policy.budget.max_project_bytes.is_some()
-            || self
-                .policy
-                .budget
-                .namespace_budget(options.key.namespace.as_str())
-                .is_some())
+        if !self.read_only
+            && (self.policy.budget.max_project_bytes.is_some()
+                || self
+                    .policy
+                    .budget
+                    .namespace_budget(options.key.namespace.as_str())
+                    .is_some())
             && let Err(error) = self.touch(&options.key)
             && !is_lock_contention(&error)
         {
@@ -345,6 +377,7 @@ impl DiskArtifactStore {
     }
 
     pub fn gc_unreachable_objects(&self) -> CacheResult<Vec<PathBuf>> {
+        self.require_write()?;
         let mut reachable = self
             .connection
             .prepare("SELECT payload_hash FROM artifacts WHERE payload_hash IS NOT NULL")?
@@ -390,6 +423,13 @@ impl DiskArtifactStore {
             }
         }
         Ok(removed)
+    }
+
+    fn require_write(&self) -> CacheResult<()> {
+        if self.read_only {
+            return Err(CacheError::Unavailable("read-only artifact store".into()));
+        }
+        Ok(())
     }
 
     fn initialize_connection(&self) -> CacheResult<()> {
@@ -479,6 +519,7 @@ impl DiskArtifactStore {
     }
 
     fn validate_write_meta(&self, meta: &ArtifactMeta) -> CacheResult<()> {
+        self.require_write()?;
         if meta.compiler_version != self.options.compiler_version {
             return Err(CacheError::Integrity(format!(
                 "artifact compiler version {} does not match store compiler version {}",
@@ -705,6 +746,7 @@ impl DiskArtifactStore {
     }
 
     fn write_transaction(&mut self, context: &'static str) -> CacheResult<Transaction<'_>> {
+        self.require_write()?;
         self.connection.transaction().map_err(|error| {
             if is_sqlite_lock_contention(&error) {
                 cache_unavailable(context, error.into())
@@ -715,7 +757,9 @@ impl DiskArtifactStore {
     }
 
     fn remove_corrupt_metadata(&mut self, key: &ArtifactKey) {
-        let _ = self.remove_rows(std::slice::from_ref(key));
+        if !self.read_only {
+            let _ = self.remove_rows(std::slice::from_ref(key));
+        }
     }
 
     fn budget_skip_reason(

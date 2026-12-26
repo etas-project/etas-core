@@ -21,7 +21,7 @@ repository = "https://github.com/etas-project/etas-core"
 [workspace.dependencies]
 icu_properties = { version = ">=2.1.2", default-features = false, features = ["compiled_data"] }
 etas_builtin = { version = ">=0.1.1", path = "crates/etas_builtin" }
-etas_cache = { version = ">=0.1.2", path = "crates/etas_cache" }
+etas_cache = { version = ">=0.1.3", path = "crates/etas_cache" }
 etas_code = { version = ">=0.6.2", path = "crates/etas_code" }
 etas_core = { version = ">=0.2.2", path = "crates/etas_core" }
 etas_memory_derive = { version = ">=0.1.0", path = "crates/etas_memory_derive" }
