@@ -1,4 +1,5 @@
 pub mod automaton;
+mod executor;
 pub mod fixpoint;
 pub mod graph;
 pub mod pattern;
@@ -11,6 +12,7 @@ pub use automaton::{
     ProductState, ProductStepLimits, ProductStepResult, ProductTraceStep, RejectingState, State,
     StateSet, StepError, StepResult, SymbolicAutomaton, TraceStep, Transition,
 };
+pub use executor::CompilerExecutor;
 pub use fixpoint::{
     Constraint, ConvergenceStatus, EdgeTransfer, FixpointEngine, FixpointResult, FixpointStats,
     IterationLimit, JoinSemiLattice, Lattice, MeetSemiLattice, NodeTransfer, PartialOrder,
