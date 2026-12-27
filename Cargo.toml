@@ -23,7 +23,7 @@ icu_properties = { version = ">=2.1.2", default-features = false, features = ["c
 etas_builtin = { version = ">=0.1.1", path = "crates/etas_builtin" }
 etas_cache = { version = ">=0.1.4", path = "crates/etas_cache" }
 etas_code = { version = ">=0.6.2", path = "crates/etas_code" }
-etas_core = { version = ">=0.2.2", path = "crates/etas_core" }
+etas_core = { version = ">=0.2.3", path = "crates/etas_core" }
 etas_memory_derive = { version = ">=0.1.0", path = "crates/etas_memory_derive" }
 etas_host = { version = ">=0.6.12", path = "crates/etas_host" }
 etas_package_metadata = { version = ">=0.6.2", path = "crates/etas_package_metadata" }

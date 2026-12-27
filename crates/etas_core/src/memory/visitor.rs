@@ -89,10 +89,24 @@ impl<'a> MemoryVisitor<'a> {
         }
     }
 
-    pub fn finish(mut self) -> MemoryFootprint {
+    fn drain(&mut self) {
         while let Some(value) = self.pending.pop() {
-            value.visit_retained(&mut self);
+            value.visit_retained(self);
         }
+    }
+
+    /// Accounts for pending roots while keeping their allocations in the
+    /// visitor so subsequent roots only add memory they do not share.
+    pub fn retained_bytes(&mut self) -> u64 {
+        self.drain();
+        self.allocations
+            .values()
+            .copied()
+            .fold(0_u64, u64::saturating_add)
+    }
+
+    pub fn finish(mut self) -> MemoryFootprint {
+        self.drain();
         let mut allocations: Vec<_> = self
             .allocations
             .into_iter()
