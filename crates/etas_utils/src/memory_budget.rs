@@ -112,6 +112,12 @@ impl MemoryBudget {
         }
     }
 
+    /// Coordinators handling units of different sizes first choose the
+    /// largest prefix that fits, then reserve its exact aggregate cost.
+    pub fn record_reduced_batch(&self) {
+        self.0.reduced.fetch_add(1, Relaxed);
+    }
+
     pub fn record_reload(&self, bytes: usize) {
         self.0.reloaded.fetch_add(bytes, Relaxed);
     }
@@ -123,6 +129,9 @@ impl MemoryBudget {
         let a = &self.0;
         for (counter, n) in [
             ("compiler.memory.limit_bytes", a.limit),
+            // Admission is nonblocking: callers either narrow the batch,
+            // evict an unborrowed page or run one unit on its own.
+            ("compiler.memory.wait_ns", 0),
             ("compiler.memory.peak_reserved_bytes", a.peak.load(Relaxed)),
             ("compiler.memory.reserved_bytes", a.live.load(Relaxed)),
             (
