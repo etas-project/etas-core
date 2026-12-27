@@ -16,6 +16,7 @@ const STACK: usize = 8 << 20;
 const DEFAULT_BUDGET: usize = 512 << 20;
 
 struct Team {
+    budget: crate::MemoryBudget,
     capacity: usize,
     pool: OnceLock<Option<rayon::ThreadPool>>,
     created: AtomicUsize,
@@ -42,10 +43,31 @@ impl CompilerExecutor {
         })
     }
 
+    /// Nested phases and scoped workers see the identical admission account.
+    pub fn current_budget() -> Option<crate::MemoryBudget> {
+        CURRENT.with_borrow(|current| current.as_ref().map(Self::memory_budget))
+    }
+
+    pub fn memory_budget(&self) -> crate::MemoryBudget {
+        self.team.budget.clone()
+    }
+
+    /// Select a work and page budget without changing the parallelism limit.
+    pub fn for_compilation(jobs: usize, bytes: usize) -> Self {
+        CURRENT.with_borrow(|current| match current {
+            Some(executor) => executor.limited(jobs),
+            None => Self::new(jobs, DEFAULT_BUDGET, bytes),
+        })
+    }
+
     /// Reserve an 8 MiB stack and 8 MiB of scratch space per concurrent job.
     /// This is an admission budget for parallel work, not an allocator limit
     /// for an individual function or the shared compilation artifacts.
     pub fn with_memory_budget(jobs: usize, bytes: usize) -> Self {
+        Self::new(jobs, bytes, bytes)
+    }
+
+    fn new(jobs: usize, bytes: usize, working_set: usize) -> Self {
         let jobs = if jobs <= 1 {
             1
         } else {
@@ -55,6 +77,7 @@ impl CompilerExecutor {
         };
         Self {
             team: Arc::new(Team {
+                budget: crate::MemoryBudget::new(working_set),
                 capacity: jobs,
                 pool: OnceLock::new(),
                 created: AtomicUsize::new(0),

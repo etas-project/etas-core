@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "etas_utils"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "etas_core",
  "rayon",

@@ -3,6 +3,7 @@ pub mod compiler_memory;
 mod executor;
 pub mod fixpoint;
 pub mod graph;
+mod memory_budget;
 pub mod pattern;
 pub mod pipeline;
 pub mod profile;
@@ -23,6 +24,7 @@ pub use graph::{
     Edge, EdgeId, Graph, GraphEvent, GraphView, Node, NodeId, Scc, bfs, cycle_nodes, dfs,
     reverse_postorder, strongly_connected_components, topological_sort,
 };
+pub use memory_budget::{MemoryBudget, MemoryLease};
 pub use pattern::{
     ChainControl, ChainStep, Observable, Observer, ResponsibilityChain, ValueChange,
     ValueChangeKind,
