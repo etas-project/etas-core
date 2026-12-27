@@ -564,3 +564,34 @@ fn object_file_count(
     }
     Ok(count)
 }
+
+#[cfg(unix)]
+#[test]
+fn read_only_reuses_checkpoint_without_wal_or_shared_memory() -> Result<(), CacheError> {
+    let root = temp_cache_dir("read-only-snapshot");
+    let key = ArtifactKey::new("frontend", "type_facts", "prog");
+    let mut writer = DiskArtifactStore::open(&root, store_options())?;
+    put_payload(&mut writer, key.clone(), vec![], 8, b"checked")?;
+    let read = || {
+        DiskArtifactStore::open_read_only_with_policy(&root, store_options(), Default::default())
+    };
+    let busy = read()?;
+    assert!(busy.telemetry().read_only_fallback.is_some());
+    assert!(busy.meta(&key)?.is_none());
+    drop(writer);
+
+    let index = root.join("v1/cache.sqlite");
+    let before = fs::read(&index)?;
+    let view = read()?;
+    assert_eq!(view.telemetry().read_only_fallback, None);
+    assert!(view.meta(&key)?.is_some());
+    assert_eq!(fs::read(index)?, before);
+    for sidecar in [
+        "cache.sqlite-wal",
+        "cache.sqlite-shm",
+        "cache.sqlite-journal",
+    ] {
+        assert!(!view.root().join(sidecar).exists());
+    }
+    Ok(())
+}

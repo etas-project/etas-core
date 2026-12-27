@@ -311,11 +311,12 @@ dependencies = [
 
 [[package]]
 name = "etas_cache"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "blake3",
  "etas_core",
  "rusqlite",
+ "rustix",
  "zstd",
 ]
 

@@ -58,6 +58,8 @@ impl ArtifactTelemetry {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CacheTelemetry {
+    /// Reason the optional read-only index was replaced by an empty in-memory view.
+    pub read_only_fallback: Option<String>,
     by_kind: BTreeMap<ArtifactTelemetryKey, ArtifactTelemetry>,
 }
 
@@ -115,6 +117,10 @@ impl CacheTelemetry {
     }
 
     pub fn merge(&mut self, other: &Self) {
+        if other.read_only_fallback.is_some() {
+            self.read_only_fallback
+                .clone_from(&other.read_only_fallback);
+        }
         for (key, value) in other.by_kind() {
             self.by_kind.entry(key.clone()).or_default().merge(value);
         }

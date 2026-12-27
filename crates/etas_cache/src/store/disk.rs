@@ -1,3 +1,5 @@
+mod snapshot;
+
 use std::{
     cell::RefCell,
     fs::{self, File, OpenOptions},
@@ -116,6 +118,8 @@ pub struct DiskArtifactStore {
     root: PathBuf,
     objects: PathBuf,
     connection: Connection,
+    // Drop after closing the SQLite connection and checkpointing the WAL.
+    _writer: Option<File>,
     read_only: bool,
     options: DiskArtifactStoreOptions,
     policy: DiskArtifactStorePolicy,
@@ -162,14 +166,19 @@ impl DiskArtifactStore {
         let version_root = root.join("v1");
         let objects = version_root.join("objects");
         let index = version_root.join("cache.sqlite");
-        let empty = read_only && !index.try_exists()?;
-        let connection = if empty {
-            Connection::open_in_memory()?
-        } else if read_only {
-            Connection::open_with_flags(index, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?
+        let mut telemetry = CacheTelemetry::default();
+        let (connection, writer, initialize) = if read_only {
+            match snapshot::read(&version_root) {
+                Ok(view) => (view, None, false),
+                Err(error) => {
+                    telemetry.read_only_fallback = Some(error.to_string());
+                    (Connection::open_in_memory()?, None, true)
+                }
+            }
         } else {
             fs::create_dir_all(&objects)?;
-            Connection::open(index)?
+            let writer = snapshot::writer(&version_root)?;
+            (Connection::open(index)?, writer, true)
         };
         connection.busy_timeout(policy.busy_timeout)?;
         let store = Self {
@@ -179,9 +188,10 @@ impl DiskArtifactStore {
             read_only,
             options,
             policy,
-            telemetry: RefCell::new(CacheTelemetry::default()),
+            _writer: writer,
+            telemetry: RefCell::new(telemetry),
         };
-        if !read_only || empty {
+        if initialize {
             store.initialize_connection()?;
         }
         Ok(store)
