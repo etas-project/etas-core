@@ -19,7 +19,7 @@ pub use config::PipelineConfig;
 pub use definition::{Pipeline, PipelineStep};
 pub use execution::{PipelineExecutionControl, PipelineInterruption, PipelineInterruptionKind};
 pub use instrumentation::PassInstrumentation;
-pub use manager::PassManager;
+pub use manager::{PassHistory, PassManager};
 pub use pass::{Pass, PassDescriptor, PassKind};
 pub use preservation::PreservedArtifacts;
 pub use result::{PassControl, PassFailure, PassResult, PipelineRunResult};

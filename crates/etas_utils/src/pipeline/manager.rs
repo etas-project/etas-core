@@ -7,7 +7,20 @@ use super::{
     PipelineStep, PreservedArtifacts, UnitKey, UnitProvider,
 };
 
+/// History is downstream of execution, invalidation and instrumentation.
+/// Streams are synchronous so a caller can write each entry immediately.
+#[derive(Default)]
+pub enum PassHistory {
+    #[default]
+    Full,
+    Aggregate,
+    Stream(Box<dyn FnMut(&PassRunRecord)>),
+}
+
 pub struct PassManager<C> {
+    history: PassHistory,
+    groups: std::collections::HashMap<(&'static str, bool, bool, bool), usize>,
+    max_live_artifacts: usize,
     analyses: AnalysisCache,
     instrumentation: Vec<Box<dyn PassInstrumentation<C>>>,
     config: PipelineConfig,
@@ -27,6 +40,9 @@ impl<C> Default for PassManager<C> {
 impl<C> PassManager<C> {
     pub fn new() -> Self {
         Self {
+            history: PassHistory::Full,
+            groups: Default::default(),
+            max_live_artifacts: 0,
             analyses: AnalysisCache::new(),
             instrumentation: Vec::new(),
             config: PipelineConfig::default(),
@@ -43,6 +59,56 @@ impl<C> PassManager<C> {
             config,
             ..Self::new()
         }
+    }
+
+    pub fn set_history(&mut self, history: PassHistory) {
+        self.history = history;
+        self.groups.clear();
+    }
+
+    /// High water mark at pass boundaries, independent of retained history.
+    pub fn max_live_artifacts(&self) -> usize {
+        self.max_live_artifacts
+    }
+
+    fn begin_run(&mut self) {
+        self.records.clear();
+        self.groups.clear();
+        self.max_live_artifacts = self.artifacts.len();
+        self.stats = PipelineStats::default();
+        self.current_unit = None;
+    }
+
+    fn record(&mut self, mut entry: PassRunRecord) {
+        self.max_live_artifacts = self.max_live_artifacts.max(self.artifacts.len());
+        match &mut self.history {
+            PassHistory::Stream(write) => return write(&entry),
+            PassHistory::Aggregate if matches!(entry.control, PassControl::Continue) => {
+                let key = (
+                    entry.pass,
+                    entry.skipped,
+                    entry.changed,
+                    entry.timing.is_some(),
+                );
+                let index = *self.groups.entry(key).or_insert(self.records.len());
+                if let Some(previous) = self.records.get_mut(index) {
+                    previous.occurrences += 1;
+                    if let (Some(total), Some(timing)) = (&mut previous.timing, entry.timing) {
+                        total.duration += timing.duration;
+                    }
+                    return;
+                }
+                entry.produced = ArtifactSet::new();
+                entry.invalidated = ArtifactSet::new();
+                entry.unit = None;
+                if let Some(timing) = &mut entry.timing {
+                    timing.unit = None;
+                }
+            }
+            // Keep the terminating event intact, including its unit and cause.
+            _ => {}
+        }
+        self.records.push(entry);
     }
 
     pub fn config(&self) -> &PipelineConfig {
@@ -118,9 +184,7 @@ impl<C> PassManager<C> {
     where
         C: UnitProvider,
     {
-        self.records.clear();
-        self.stats = PipelineStats::default();
-        self.current_unit = None;
+        self.begin_run();
 
         let control = self.run_steps(&mut pipeline.steps, context);
         let stats = std::mem::take(&mut self.stats);
@@ -136,9 +200,7 @@ impl<C> PassManager<C> {
         pipeline: &mut Pipeline<C>,
         context: &mut C,
     ) -> PipelineRunResult {
-        self.records.clear();
-        self.stats = PipelineStats::default();
-        self.current_unit = None;
+        self.begin_run();
 
         let control = self.run_global_steps(&mut pipeline.steps, context);
         let stats = std::mem::take(&mut self.stats);
@@ -275,7 +337,8 @@ impl<C> PassManager<C> {
         }
         if !self.config.should_run(descriptor.name) {
             self.stats.skipped += 1;
-            self.records.push(PassRunRecord {
+            self.record(PassRunRecord {
+                occurrences: 1,
                 pass: descriptor.name,
                 unit: self.current_unit,
                 control: PassControl::Continue,
@@ -340,6 +403,7 @@ impl<C> PassManager<C> {
             hook.before_pass(&descriptor, &pass_context, context);
         }
 
+        let _stage = crate::compiler_memory::stage(descriptor.name);
         let started = self.config.collect_timing.then(Instant::now);
         let mut result = pass.run(context, &pass_context, self);
         if let Some(interruption) = self.execution_interruption() {
@@ -432,7 +496,8 @@ impl<C> PassManager<C> {
         }
 
         let control = result.control.clone();
-        self.records.push(PassRunRecord {
+        self.record(PassRunRecord {
+            occurrences: 1,
             pass: descriptor.name,
             unit: pass_context.current_unit,
             control: control.clone(),

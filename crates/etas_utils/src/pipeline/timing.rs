@@ -20,6 +20,9 @@ pub struct PassTiming {
 
 #[derive(Clone, Debug, PartialEq, Eq, etas_core::RetainedSize)]
 pub struct PassRunRecord {
+    /// One for a complete or streamed event, otherwise the multiplicity of
+    /// this pass and outcome in an aggregated history.
+    pub occurrences: u64,
     pub pass: &'static str,
     pub unit: Option<UnitKey>,
     pub control: PassControl,

@@ -1,4 +1,5 @@
 pub mod automaton;
+pub mod compiler_memory;
 mod executor;
 pub mod fixpoint;
 pub mod graph;
@@ -28,11 +29,11 @@ pub use pattern::{
 };
 pub use pipeline::{
     Analysis, AnalysisCache, ArtifactKey, ArtifactRef, ArtifactScope, ArtifactSet, ForEachAdapter,
-    Pass, PassContext, PassControl, PassDescriptor, PassFailure, PassInstrumentation, PassKind,
-    PassManager, PassResult, PassRunRecord, PassScope, PassTiming, Pipeline, PipelineConfig,
-    PipelineExecutionControl, PipelineInterruption, PipelineInterruptionKind, PipelineRunResult,
-    PipelineStats, PipelineStep, PreservedArtifacts, UnitFilterKey, UnitKey, UnitKindKey,
-    UnitOrder, UnitProvider, UnitSelector,
+    Pass, PassContext, PassControl, PassDescriptor, PassFailure, PassHistory, PassInstrumentation,
+    PassKind, PassManager, PassResult, PassRunRecord, PassScope, PassTiming, Pipeline,
+    PipelineConfig, PipelineExecutionControl, PipelineInterruption, PipelineInterruptionKind,
+    PipelineRunResult, PipelineStats, PipelineStep, PreservedArtifacts, UnitFilterKey, UnitKey,
+    UnitKindKey, UnitOrder, UnitProvider, UnitSelector,
 };
 pub use profile::{
     ProfileCounter, ProfileHandle, ProfileRecorder, ProfileReport, ProfileSpan, ProfileSpanGuard,

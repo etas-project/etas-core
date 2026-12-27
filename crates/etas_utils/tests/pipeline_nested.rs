@@ -127,3 +127,45 @@ fn nested_pipeline_propagates_actual_missing_artifact_failure() {
     );
     assert!(!manager.available_artifacts().contains(INPUT));
 }
+
+#[test]
+fn record_policy_preserves_pipeline_behavior_and_stream_order() {
+    use etas_utils::{PassHistory, PipelineConfig};
+    use std::{cell::RefCell, rc::Rc};
+    let run = |history| {
+        let mut manager = PassManager::with_config(PipelineConfig::default().disable("skip"));
+        manager.set_history(history);
+        let mut context = Context::default();
+        let mut pipeline = Pipeline::new("records")
+            .pass(Stage("before", None))
+            .pass(Stage("skip", None))
+            .pass(Stage("before", None))
+            .for_each(
+                UnitSelector::Kind(PARENT),
+                UnitOrder::Stable,
+                Pipeline::new("unit").pass(Nested).pass(Nested),
+            );
+        let result = manager.run_pipeline(&mut pipeline, &mut context);
+        assert!(manager.available_artifacts().contains(INPUT));
+        assert_eq!(manager.max_live_artifacts(), 1);
+        (result, context.0)
+    };
+    let (full, calls) = run(PassHistory::Full);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    let (stream, streamed) = run(PassHistory::Stream(Box::new(move |event| {
+        sink.borrow_mut().push(event.clone());
+    })));
+    let (summary, aggregated) = run(PassHistory::Aggregate);
+    assert_eq!(calls, streamed);
+    assert_eq!(calls, aggregated);
+    assert_eq!(stream.stats, full.stats);
+    assert_eq!(summary.stats, full.stats);
+    assert!(stream.records.is_empty());
+    assert_eq!(*events.borrow(), full.records);
+    assert_eq!(summary.records.len(), 4);
+    for r in summary.records {
+        assert!(r.produced.is_empty() && r.invalidated.is_empty());
+        assert_eq!(r.occurrences, if r.skipped { 1 } else { 2 });
+    }
+}
