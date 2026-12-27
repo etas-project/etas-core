@@ -250,6 +250,19 @@ impl ExecutionScope {
     pub fn id(&self) -> ScopeId {
         self.0.id
     }
+    /// Scope IDs are only unique inside one run. Compare the actual
+    /// capabilities, including when a child task borrows a parent resource.
+    pub(crate) fn encloses(&self, other: &Self) -> bool {
+        let mut next = Some(other);
+        while let Some(scope) = next {
+            if Arc::ptr_eq(&self.0, &scope.0) {
+                return true;
+            }
+            next = scope.0.parent.as_ref();
+        }
+        false
+    }
+
     pub(crate) fn parent(&self) -> Result<Option<Self>, HostError> {
         Ok(self.0.parent.clone())
     }

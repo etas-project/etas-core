@@ -319,6 +319,13 @@ fn pty_payload(op: &crate::PtyOperation) -> HostTracePayload {
             ]),
             Secret,
         ),
+        PtyOperation::Reconnect {
+            process, profile, ..
+        } => session("Command.reconnect_pty", process).with_field(
+            "sandbox",
+            HostValue::String(profile.clone()),
+            Secret,
+        ),
         PtyOperation::Read { process, max_bytes } => session("Command.read_pty", process)
             .with_field("max_bytes", HostValue::UInt(*max_bytes as u128), Public),
         PtyOperation::Write { process, bytes } => session("Command.write_pty", process)

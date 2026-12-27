@@ -1,3 +1,4 @@
+mod access;
 mod cleanup;
 mod cwd;
 mod descriptors;
@@ -230,20 +231,14 @@ impl LocalCommandClient {
             operation.signal().check()?;
         }
         request.budget.check_time()?;
-        if let CommandProcessOperation::Pty(pty) = request.operation {
+        if matches!(request.operation, CommandProcessOperation::Pty(_)) {
+            let id = request.id;
             let (payload, isolation) = self
                 .ptys
-                .execute(
-                    pty,
-                    &request.authority,
-                    &request.budget,
-                    &self.regions,
-                    self.policy,
-                    operation,
-                )
+                .execute(request, &self.regions, self.policy, operation)
                 .await?;
             return Ok(CommandProcessResponse {
-                id: request.id,
+                id,
                 result: Ok(payload),
                 isolation,
             });
@@ -267,6 +262,15 @@ impl LocalCommandClient {
                 ),
             ));
         }
+        let open = |id: &str, reconnect| {
+            self.processes.open(
+                id,
+                &request.authority,
+                request.trace.trace_id,
+                operation,
+                reconnect,
+            )
+        };
         let mut response_isolation = None;
         let result = match request.operation {
             CommandProcessOperation::Pty(_) => unreachable!(),
@@ -304,7 +308,12 @@ impl LocalCommandClient {
                         command,
                         request.budget.deadline()?,
                         self.policy,
-                        program.clone(),
+                        access::ProcessAccess::register(
+                            program.clone(),
+                            &request.authority.sandbox,
+                            request.trace.trace_id,
+                            operation,
+                        )?,
                         isolation,
                     )
                     .await?;
@@ -312,12 +321,11 @@ impl LocalCommandClient {
                 CommandProcessPayload::Handle { id }
             }
             CommandProcessOperation::Reconnect { process } => {
-                let program = self.processes.program(&process)?;
-                SandboxBroker::new(request.authority.sandbox.clone()).check_command(&program)?;
+                open(&process, true)?;
                 CommandProcessPayload::Handle { id: process }
             }
             CommandProcessOperation::Read { process, max_bytes } => CommandProcessPayload::Event(
-                self.processes
+                open(&process, false)?
                     .read(
                         &process,
                         max_bytes,
@@ -327,15 +335,15 @@ impl LocalCommandClient {
                     .await?,
             ),
             CommandProcessOperation::Write { process, bytes } => {
-                self.processes.write(&process, bytes).await?;
+                open(&process, false)?.write(&process, bytes).await?;
                 CommandProcessPayload::Unit
             }
             CommandProcessOperation::CloseStdin { process } => {
-                self.processes.close_stdin(&process).await?;
+                open(&process, false)?.close_stdin(&process).await?;
                 CommandProcessPayload::Unit
             }
             CommandProcessOperation::Stop { process } => {
-                CommandProcessPayload::Event(self.processes.stop(&process).await?)
+                CommandProcessPayload::Event(open(&process, false)?.stop(&process).await?)
             }
         };
         Ok(CommandProcessResponse {
@@ -359,7 +367,24 @@ impl LocalCommandClient {
         let client = self.clone();
         operation
             .supervise(move |context| async move {
-                client.execute_process_local(request, Some(&context)).await
+                let stdin = matches!(
+                    request.operation,
+                    CommandProcessOperation::Write { .. } | CommandProcessOperation::CloseStdin { .. }
+                );
+                let call = client.execute_process_local(request, Some(&context));
+                if !stdin {
+                    return call.await;
+                }
+                // A blocked writer must not keep the request's child scope
+                // open while the parent waits to release the process.
+                tokio::select! {
+                    biased;
+                    cause = context.signal().cancelled() => {
+                        cause?;
+                        Err(HostError::new(HostErrorCode::Cancelled, "background command input cancelled"))
+                    }
+                    result = call => result,
+                }
             })
             .await
     }

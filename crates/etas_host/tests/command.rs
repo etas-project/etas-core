@@ -189,6 +189,66 @@ async fn background_command_supports_incremental_io_stop_and_reconnect() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn reconnected_background_job_is_reaped_by_its_original_scope() {
+    use etas_host::execution::{ExecutionScope, ExternalOutcome};
+
+    let client = LocalCommandClient::new();
+    let owner = ExecutionScope::new();
+    let registration = owner
+        .register(None, None, TraceContext::root(TraceId(20)))
+        .unwrap();
+    registration.begin_dispatch().unwrap();
+    let ctx = registration.context();
+    let start = CommandProcessOperation::Start {
+        argv: vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            "printf '%s' $$; read line".into(),
+        ],
+        env: vec![],
+        cwd: None,
+    };
+    let CommandProcessPayload::Handle { id } = client
+        .execute_process_scoped(process_request("start", start), ctx)
+        .await
+        .unwrap()
+        .result
+        .unwrap()
+    else {
+        panic!()
+    };
+    let alias = client
+        .execute_process_scoped(
+            process_request(
+                "reconnect",
+                CommandProcessOperation::Reconnect {
+                    process: id.clone(),
+                },
+            ),
+            ctx,
+        )
+        .await
+        .unwrap()
+        .result
+        .unwrap();
+    assert_eq!(alias, CommandProcessPayload::Handle { id: id.clone() });
+    let pid = String::from_utf8(read_process(&client, &id).await)
+        .unwrap()
+        .parse()
+        .unwrap();
+    registration
+        .complete(ExternalOutcome::Confirmed, vec![])
+        .unwrap();
+    owner.finish_body(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), owner.join())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!process_is_live(pid));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn cancelling_scoped_background_read_releases_slot_without_stopping_process() {
     use etas_host::execution::{CancellationReason, ExecutionScope, ExternalOutcome};
 

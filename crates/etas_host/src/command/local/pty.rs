@@ -1,7 +1,7 @@
 use super::CommandExecutionPolicy;
 use crate::{
-    AuthorityContext, CommandIsolationReport, CommandProcessPayload, ExecutionBudget, HostError,
-    HostErrorCode, PtyOperation, WorkspaceRegionRegistry, execution::OperationContext,
+    CommandIsolationReport, CommandProcessPayload, CommandProcessRequest, HostError, HostErrorCode,
+    WorkspaceRegionRegistry, execution::OperationContext,
 };
 
 #[cfg(target_os = "linux")]
@@ -50,9 +50,7 @@ pub(super) struct Registry;
 impl Registry {
     pub(super) async fn execute(
         &self,
-        _pty: PtyOperation,
-        _authority: &AuthorityContext,
-        _budget: &ExecutionBudget,
+        _request: CommandProcessRequest,
         _regions: &WorkspaceRegionRegistry,
         _policy: CommandExecutionPolicy,
         _operation: Option<&OperationContext>,

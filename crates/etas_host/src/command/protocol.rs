@@ -116,6 +116,11 @@ pub enum PtyOperation {
         /// Checked selector provenance carried for interpreter Handler matching.
         selector: Option<Vec<String>>,
     },
+    Reconnect {
+        process: String,
+        profile: String,
+        selector: Option<Vec<String>>,
+    },
     Read {
         process: String,
         max_bytes: usize,

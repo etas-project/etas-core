@@ -441,6 +441,19 @@ const STANDARD_ACTIONS: &[StandardActionSpec] = &[
     },
     StandardActionSpec {
         owner: "Command",
+        name: "reconnect",
+        params: &["string"],
+        output: "CommandHandle",
+        stable_id: 152,
+        runtime_requirement: StdRuntimeRequirement::Command,
+        effect_args: &[EffectActionArgKind::StaticResourcePath {
+            ty: std::borrow::Cow::Borrowed("std.host.sandbox.SandboxProfile"),
+        }],
+        high_impact_ack: true,
+        description: "Background command reconnect action.",
+    },
+    StandardActionSpec {
+        owner: "Command",
         name: "read",
         params: &["CommandHandle"],
         output: "CommandEvent",

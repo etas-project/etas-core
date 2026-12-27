@@ -6,6 +6,7 @@ use tokio::time::{sleep, timeout};
 fn request(op: PtyOperation) -> CommandProcessRequest {
     let action = match &op {
         PtyOperation::Start { .. } => "start_pty",
+        PtyOperation::Reconnect { .. } => "reconnect_pty",
         PtyOperation::Read { .. } => "read_pty",
         PtyOperation::Write { .. } => "write_pty",
         PtyOperation::Resize { .. } => "resize_pty",
@@ -234,6 +235,20 @@ while True: os.write(1,b'x'*8192)"#;
         let CommandProcessPayload::PtyHandle { id } = result.result.unwrap() else {
             panic!()
         };
+        let alias = client
+            .execute_process_scoped(
+                request(PtyOperation::Reconnect {
+                    process: id.clone(),
+                    profile: "default".into(),
+                    selector: None,
+                }),
+                &ctx,
+            )
+            .await
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(alias, CommandProcessPayload::PtyHandle { id: id.clone() });
         registration
             .complete(ExternalOutcome::Confirmed, vec![])
             .unwrap();

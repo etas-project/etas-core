@@ -875,6 +875,52 @@
             }
           ],
           "high_impact_ack": true,
+          "name": "reconnect",
+          "output": {
+            "Named": "CommandHandle"
+          },
+          "owner": "Command",
+          "params": [
+            {
+              "Primitive": "String"
+            }
+          ],
+          "runtime_requirement": "Command",
+          "selector_param_names": [
+            ""
+          ],
+          "stable_id": 152,
+          "type_params": []
+        }
+      },
+      "enum_owner": null,
+      "flow_overloads": [],
+      "kind": "EffectAction",
+      "memory_place_result_argument": null,
+      "path": [
+        "std",
+        "effects",
+        "actions",
+        "Command",
+        "reconnect"
+      ],
+      "primitive": null
+    },
+    {
+      "action_overloads": [],
+      "declaration": {
+        "EffectAction": {
+          "compiler_role": null,
+          "default_handler_effect_tail": null,
+          "default_handler_effects": null,
+          "effect_args": [
+            {
+              "StaticResourcePath": {
+                "ty": "std.host.sandbox.SandboxProfile"
+              }
+            }
+          ],
+          "high_impact_ack": true,
           "name": "run",
           "output": {
             "Named": "CommandResult"

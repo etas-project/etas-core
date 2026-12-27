@@ -1,6 +1,8 @@
+use super::super::access::ProcessAccess;
 use super::{linux, *};
 use crate::{
-    ActionInstance, HostValue, PtyEvent, PtyExitStatus, SandboxBroker, SandboxPolicy,
+    ActionInstance, AuthorityContext, CommandProcessOperation, HostValue, PtyEvent, PtyExitStatus,
+    PtyOperation, SandboxBroker,
     execution::{CancelSignal, ExternalOutcome},
     sandbox::platform::PreparedIsolation,
 };
@@ -35,8 +37,8 @@ impl Drop for Sessions {
 #[derive(Debug)]
 struct Session {
     profile: String,
-    sandbox: SandboxPolicy,
-    program: String,
+    selector: Option<Vec<String>>,
+    access: ProcessAccess,
     state: Mutex<State>,
     changed: watch::Sender<()>,
     closing: CancellationToken,
@@ -63,14 +65,16 @@ type Response = (CommandProcessPayload, Option<CommandIsolationReport>);
 impl Registry {
     pub(in crate::command::local) async fn execute(
         &self,
-        pty: PtyOperation,
-        authority: &AuthorityContext,
-        budget: &ExecutionBudget,
+        request: CommandProcessRequest,
         regions: &WorkspaceRegionRegistry,
         policy: CommandExecutionPolicy,
         operation: Option<&OperationContext>,
     ) -> Result<Response, HostError> {
-        let deadline = budget.deadline()?;
+        let CommandProcessOperation::Pty(pty) = request.operation else {
+            unreachable!()
+        };
+        let authority = &request.authority;
+        let deadline = request.budget.deadline()?;
         let signal = operation.map(OperationContext::signal);
         if let PtyOperation::Start {
             argv,
@@ -79,7 +83,7 @@ impl Registry {
             stdin,
             size,
             profile,
-            ..
+            selector,
         } = pty
         {
             admit(authority, "start_pty", &profile)?;
@@ -104,15 +108,12 @@ impl Registry {
                 super::super::cwd::configure(&mut cmd, &cwd)?;
             }
             let id = super::super::process::process_id()?;
-            let owner = operation
-                .map(OperationContext::register_resource)
-                .transpose()?;
-            if let Err(err) = owner.as_ref().map(|r| r.begin_dispatch()).transpose() {
-                owner
-                    .expect("failed registration")
-                    .complete(ExternalOutcome::NotDispatched, vec![])?;
-                return Err(err);
-            }
+            let (access, owner) = ProcessAccess::register(
+                program,
+                &authority.sandbox,
+                request.trace.trace_id,
+                operation,
+            )?;
             let spawned = match linux::spawn(cmd, size, isolation) {
                 Ok(spawned) => spawned,
                 Err(err) => {
@@ -124,8 +125,8 @@ impl Registry {
             };
             let session = Arc::new(Session {
                 profile,
-                sandbox: authority.sandbox.clone(),
-                program,
+                selector,
+                access,
                 state: Mutex::new(State {
                     live: Some(Live {
                         master: spawned.master.clone(),
@@ -179,6 +180,7 @@ impl Registry {
             return Ok((CommandProcessPayload::PtyHandle { id }, Some(report)));
         }
         let (action, process) = match &pty {
+            PtyOperation::Reconnect { process, .. } => ("reconnect_pty", process),
             PtyOperation::Read { process, .. } => ("read_pty", process),
             PtyOperation::Write { process, .. } => ("write_pty", process),
             PtyOperation::Resize { process, .. } => ("resize_pty", process),
@@ -194,17 +196,26 @@ impl Registry {
             .cloned()
             .ok_or_else(|| error("closed"))?;
         admit(authority, action, &session.profile)?;
-        let effective = session.sandbox.conjoin(&authority.sandbox);
-        SandboxBroker::new(effective.clone()).check_command(&session.program)?;
-        // An already running job cannot retroactively enter a stricter OS
-        // sandbox. Such a caller must not control the more privileged job.
-        if effective != session.sandbox {
-            return Err(HostError::new(
-                HostErrorCode::AuthorityDenied,
-                "terminal sandbox exceeds current restrictions",
-            ));
-        }
+        session.access.check(
+            authority,
+            request.trace.trace_id,
+            operation,
+            matches!(pty, PtyOperation::Reconnect { .. }),
+        )?;
         let payload = match pty {
+            PtyOperation::Reconnect {
+                process,
+                profile,
+                selector,
+            } => {
+                if profile != session.profile || selector != session.selector {
+                    return Err(HostError::new(
+                        HostErrorCode::AuthorityDenied,
+                        "terminal sandbox does not match the originating selector",
+                    ));
+                }
+                CommandProcessPayload::PtyHandle { id: process }
+            }
             PtyOperation::Read { max_bytes, .. } => {
                 controlled(
                     session.read(max_bytes, operation.is_some()),

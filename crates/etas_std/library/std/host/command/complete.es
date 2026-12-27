@@ -34,7 +34,10 @@ public type PtyError = { code: string, message: string };
 
 // Only the host can create this value. Copies of the handle share its cursor.
 type PtyProcessState;
-public type PtyHandle = { private process: PtyProcessState };
+public type PtyHandle = {
+    private reconnect_id: string,
+    private process: PtyProcessState,
+};
 
 public enum ExitStatus {
     Code(i32),
@@ -101,6 +104,11 @@ impl CommandHandle {
     }
 }
 
+// Reacquire an alias. The host rechecks the original owner and sandbox.
+public flow reconnect(id: string, sandbox: std.host.sandbox.SandboxProfile) -> CommandHandle ![] {
+    return perform std.effects.Command::reconnect(id, sandbox);
+}
+
 public flow run(command: Command, sandbox: std.host.sandbox.SandboxProfile = std.host.sandbox.DefaultCommandSandbox) -> CommandResult ![Error<std.io.IOError>] {
     return perform std.effects.Command::run(command, sandbox);
 }
@@ -113,7 +121,15 @@ public flow start_pty(command: Command, sandbox: std.host.sandbox.SandboxProfile
     return perform std.effects.Command::start_pty(command, sandbox, size);
 }
 
+public flow reconnect_pty(id: string, sandbox: std.host.sandbox.SandboxProfile) -> PtyHandle ![Error<PtyError>] {
+    return perform std.effects.Command::reconnect_pty(id, sandbox);
+}
+
 impl PtyHandle {
+    public flow id(self) -> string ![] {
+        return self.reconnect_id;
+    }
+
     public flow read(self, max_bytes: usize) -> PtyEvent ![Error<PtyError>] {
         return perform std.effects.Command::read_pty(self, max_bytes);
     }

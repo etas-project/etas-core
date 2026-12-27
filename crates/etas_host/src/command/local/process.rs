@@ -13,12 +13,14 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    CommandProcessEvent, HostError, HostErrorCode, execution::CancelSignal,
+    AuthorityContext, CommandProcessEvent, HostError, HostErrorCode, TraceId,
+    execution::{CancelSignal, ExternalOutcome, OperationContext, OperationRegistration},
     sandbox::platform::PreparedIsolation,
 };
 
 use super::{
     CommandExecutionPolicy,
+    access::ProcessAccess,
     cleanup::{terminate_and_reap, terminate_uninitialized_child},
     process_tree::ProcessTreeController,
 };
@@ -28,10 +30,12 @@ pub(super) struct CommandProcessRegistry {
     processes: Arc<Mutex<HashMap<String, ProcessRecord>>>,
 }
 
+type SharedStdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
+
 #[derive(Clone, Debug)]
-struct ProcessRecord {
-    program: String,
-    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
+pub(super) struct ProcessRecord {
+    access: Arc<ProcessAccess>,
+    stdin: SharedStdin,
     control: mpsc::Sender<ProcessControl>,
 }
 
@@ -49,6 +53,7 @@ enum ProcessControl {
 
 struct ProcessWorker {
     child: Child,
+    stdin: SharedStdin,
     process_tree: ProcessTreeController,
     stdout: ChildStdout,
     stderr: ChildStderr,
@@ -105,18 +110,78 @@ impl Default for CommandProcessRegistry {
 }
 
 impl CommandProcessRegistry {
-    pub(super) fn program(&self, id: &str) -> Result<String, HostError> {
-        self.record(id).map(|record| record.program)
+    pub(super) fn open(
+        &self,
+        id: &str,
+        authority: &AuthorityContext,
+        trace: TraceId,
+        operation: Option<&OperationContext>,
+        reconnect: bool,
+    ) -> Result<ProcessRecord, HostError> {
+        let record = self
+            .lock()?
+            .get(id)
+            .cloned()
+            .ok_or_else(|| process_unavailable(id))?;
+        record
+            .access
+            .check(authority, trace, operation, reconnect)?;
+        Ok(record)
     }
 
     pub(super) async fn start(
         &self,
+        command: Command,
+        deadline: Option<Instant>,
+        policy: CommandExecutionPolicy,
+        (access, owner): (ProcessAccess, Option<OperationRegistration>),
+        isolation: PreparedIsolation,
+    ) -> Result<(String, crate::CommandIsolationReport), HostError> {
+        let (id, isolation, worker) = match self
+            .spawn(command, deadline, policy, access, isolation)
+            .await
+        {
+            Ok(started) => started,
+            Err(error) => {
+                if let Some(owner) = owner {
+                    owner.complete(ExternalOutcome::NotDispatched, vec![])?;
+                }
+                return Err(error);
+            }
+        };
+        // A weak reference lets dropping the last local client close the
+        // control channel. Neither the supervisor nor reconnect retains it.
+        let registry = Arc::downgrade(&self.processes);
+        let key = id.clone();
+        tokio::spawn(async move {
+            let cleanup = worker
+                .run(owner.as_ref().map(OperationRegistration::context))
+                .await;
+            if let Some(owner) = owner {
+                if let Some(registry) = registry.upgrade() {
+                    registry.lock().expect("process registry").remove(&key);
+                }
+                let outcome = if cleanup.is_ok() {
+                    ExternalOutcome::Confirmed
+                } else {
+                    ExternalOutcome::Unknown
+                };
+                let _ = owner.complete(outcome, cleanup.err().into_iter().collect());
+            }
+        });
+        Ok((id, isolation))
+    }
+
+    async fn spawn(
+        &self,
         mut command: Command,
         deadline: Option<Instant>,
         policy: CommandExecutionPolicy,
-        program: String,
+        access: ProcessAccess,
         isolation: PreparedIsolation,
-    ) -> Result<(String, crate::CommandIsolationReport), HostError> {
+    ) -> Result<(String, crate::CommandIsolationReport, ProcessWorker), HostError> {
+        let id = process_id()?;
+        let program = &access.program;
         super::descriptors::configure(&mut command)?;
         let activation = isolation.install(&mut command);
         let mut child = command.spawn().map_err(|error| {
@@ -129,7 +194,7 @@ impl CommandProcessRegistry {
         })?;
         let isolation = activation.after_spawn();
         let initialized = (|| {
-            let process_tree = ProcessTreeController::for_child(&child, &program)?;
+            let process_tree = ProcessTreeController::for_child(&child, program)?;
             let stdin = child.stdin.take().ok_or_else(|| missing_pipe("stdin"))?;
             let stdout = child.stdout.take().ok_or_else(|| missing_pipe("stdout"))?;
             let stderr = child.stderr.take().ok_or_else(|| missing_pipe("stderr"))?;
@@ -142,39 +207,47 @@ impl CommandProcessRegistry {
                 return Err(error);
             }
         };
-        let id = process_id()?;
         let (control, receiver) = mpsc::channel(16);
         let stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
         self.lock()?.insert(
             id.clone(),
             ProcessRecord {
-                program,
+                access: Arc::new(access),
                 stdin: stdin.clone(),
                 control,
             },
         );
-        tokio::spawn(
-            ProcessWorker {
-                child,
-                process_tree,
-                stdout,
-                stderr,
-                stdout_open: true,
-                stderr_open: true,
-                stdout_buffer: VecDeque::new(),
-                stderr_buffer: VecDeque::new(),
-                exit_code: None,
-                terminal: None,
-                pending_read: None,
-                control: receiver,
-                deadline,
-                policy,
-            }
-            .run(stdin),
-        );
-        Ok((id, isolation))
+        let worker = ProcessWorker {
+            child,
+            stdin,
+            process_tree,
+            stdout,
+            stderr,
+            stdout_open: true,
+            stderr_open: true,
+            stdout_buffer: VecDeque::new(),
+            stderr_buffer: VecDeque::new(),
+            exit_code: None,
+            terminal: None,
+            pending_read: None,
+            control: receiver,
+            deadline,
+            policy,
+        };
+        Ok((id, isolation, worker))
     }
 
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, ProcessRecord>>, HostError> {
+        self.processes.lock().map_err(|_| {
+            HostError::new(
+                HostErrorCode::ProviderUnavailable,
+                "background command registry is unavailable",
+            )
+        })
+    }
+}
+
+impl ProcessRecord {
     pub(super) async fn read(
         &self,
         id: &str,
@@ -189,12 +262,10 @@ impl CommandProcessRegistry {
             )
             .with_detail("max_bytes", max_bytes.to_string()));
         }
-        let record = self.record(id)?;
         let (reply, response) = oneshot::channel();
         let cancellation = CancellationToken::new();
         let _cancel_on_drop = CancelPendingReadOnDrop(cancellation.clone());
-        record
-            .control
+        self.control
             .send(ProcessControl::Read {
                 max_bytes,
                 reply,
@@ -221,8 +292,7 @@ impl CommandProcessRegistry {
     }
 
     pub(super) async fn write(&self, id: &str, bytes: Vec<u8>) -> Result<(), HostError> {
-        let record = self.record(id)?;
-        let mut stdin = record.stdin.lock().await;
+        let mut stdin = self.stdin.lock().await;
         let Some(stdin) = stdin.as_mut() else {
             return Err(HostError::new(
                 HostErrorCode::InvalidRequest,
@@ -241,8 +311,7 @@ impl CommandProcessRegistry {
     }
 
     pub(super) async fn close_stdin(&self, id: &str) -> Result<(), HostError> {
-        let record = self.record(id)?;
-        let mut stdin = record.stdin.lock().await;
+        let mut stdin = self.stdin.lock().await;
         if let Some(mut open) = stdin.take() {
             open.shutdown().await.map_err(|error| {
                 HostError::new(
@@ -257,35 +326,24 @@ impl CommandProcessRegistry {
     }
 
     pub(super) async fn stop(&self, id: &str) -> Result<CommandProcessEvent, HostError> {
-        let record = self.record(id)?;
         let (reply, response) = oneshot::channel();
-        record
-            .control
+        self.control
             .send(ProcessControl::Stop { reply })
             .await
             .map_err(|_| process_unavailable(id))?;
         response.await.map_err(|_| process_unavailable(id))?
     }
-
-    fn record(&self, id: &str) -> Result<ProcessRecord, HostError> {
-        self.lock()?
-            .get(id)
-            .cloned()
-            .ok_or_else(|| process_unavailable(id))
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, ProcessRecord>>, HostError> {
-        self.processes.lock().map_err(|_| {
-            HostError::new(
-                HostErrorCode::ProviderUnavailable,
-                "background command registry is unavailable",
-            )
-        })
-    }
 }
 
 impl ProcessWorker {
-    async fn run(mut self, stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>) {
+    async fn run(mut self, owner: Option<&OperationContext>) -> Result<(), HostError> {
+        let release = async {
+            match owner {
+                Some(ctx) => ctx.signal().release_requested(ctx.operation()).await,
+                None => pending().await,
+            }
+        };
+        tokio::pin!(release);
         let mut stdout_chunk = [0_u8; 8192];
         let mut stderr_chunk = [0_u8; 8192];
         loop {
@@ -297,6 +355,12 @@ impl ProcessWorker {
                 .as_ref()
                 .map(|pending| pending.cancellation.clone());
             tokio::select! {
+                result = &mut release => {
+                    if self.terminal.is_none() {
+                        terminate_and_reap(&mut self.child, self.process_tree, owner).await?;
+                    }
+                    return result;
+                }
                 _ = wait_for_read_cancellation(read_cancellation) => {
                     self.cancel_pending_read();
                 }
@@ -319,15 +383,15 @@ impl ProcessWorker {
                             }
                         }
                         Some(ProcessControl::Stop { reply }) => {
-                            let event = self.stop(stdin.clone()).await;
+                            let event = self.stop().await;
                             self.fulfill_pending_read();
                             let _ = reply.send(event);
                         }
                         None => {
                             if self.terminal.is_none() {
-                                let _ = self.stop(stdin.clone()).await;
+                                terminate_and_reap(&mut self.child, self.process_tree, owner).await?;
                             }
-                            return;
+                            return Ok(());
                         }
                     }
                 },
@@ -335,14 +399,14 @@ impl ProcessWorker {
                     match read {
                         Ok(0) => self.stdout_open = false,
                         Ok(read) => self.append_stdout(&stdout_chunk[..read]).await,
-                        Err(error) => self.fail(output_read_error("stdout", error), stdin.clone()).await,
+                        Err(error) => self.fail(output_read_error("stdout", error)).await,
                     }
                 }
                 read = self.stderr.read(&mut stderr_chunk), if self.stderr_open && self.terminal.is_none() => {
                     match read {
                         Ok(0) => self.stderr_open = false,
                         Ok(read) => self.append_stderr(&stderr_chunk[..read]).await,
-                        Err(error) => self.fail(output_read_error("stderr", error), stdin.clone()).await,
+                        Err(error) => self.fail(output_read_error("stderr", error)).await,
                     }
                 }
                 status = self.child.wait(), if self.exit_code.is_none() && self.terminal.is_none() => {
@@ -351,14 +415,14 @@ impl ProcessWorker {
                         Err(error) => self.fail(HostError::new(
                             HostErrorCode::ProviderUnavailable,
                             "failed to wait for background command",
-                        ).with_detail("error", error.to_string()), stdin.clone()).await,
+                        ).with_detail("error", error.to_string())).await,
                     }
                 }
                 _ = wait_for_deadline(self.deadline), if self.terminal.is_none() => {
                     self.fail(HostError::new(
                         HostErrorCode::BudgetExceeded,
                         "background command exceeded the run-owned time budget",
-                    ), stdin.clone()).await;
+                    )).await;
                 }
             }
         }
@@ -457,23 +521,21 @@ impl ProcessWorker {
         }
     }
 
-    async fn stop(
-        &mut self,
-        stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
-    ) -> Result<CommandProcessEvent, HostError> {
+    async fn stop(&mut self) -> Result<CommandProcessEvent, HostError> {
         if let Some(terminal) = &self.terminal {
             return self.take_terminal_event(terminal.clone());
         }
-        stdin.lock().await.take();
+        // A blocked writer may hold stdin until the child exits.
         terminate_and_reap(&mut self.child, self.process_tree, None).await?;
+        self.stdin.lock().await.take();
         self.drain_after_termination().await?;
         self.terminal = Some(ProcessTerminal::Stopped);
         self.take_terminal_event(ProcessTerminal::Stopped)
     }
 
-    async fn fail(&mut self, error: HostError, stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>) {
-        stdin.lock().await.take();
+    async fn fail(&mut self, error: HostError) {
         self.fail_without_stdin(error).await;
+        self.stdin.lock().await.take();
     }
 
     async fn fail_without_stdin(&mut self, error: HostError) {

@@ -517,7 +517,10 @@ fn registry_declares_minimal_standard_effect_action_vocabulary() {
                 "stderr_write",
             ][..],
         ),
-        ("Command", &["run", "start", "read", "write", "stop"][..]),
+        (
+            "Command",
+            &["run", "start", "reconnect", "read", "write", "stop"][..],
+        ),
         ("Secret", &["read"][..]),
         ("Agentic", &["infer"][..]),
         ("Memory", &["read", "write"][..]),
@@ -858,6 +861,7 @@ fn registry_stores_structured_std_flow_types() {
     );
     for (name, action) in [
         ("start", "start"),
+        ("reconnect", "reconnect"),
         ("read", "read"),
         ("write", "write"),
         ("close_stdin", "write"),

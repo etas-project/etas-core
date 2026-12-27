@@ -28,6 +28,10 @@ pub struct CancelSignal {
 }
 
 impl CancelSignal {
+    pub(crate) fn execution_scope(&self) -> &ExecutionScope {
+        &self.scope
+    }
+
     pub(crate) fn parent_scope(&self) -> Result<Option<ExecutionScope>, HostError> {
         self.scope.parent()
     }

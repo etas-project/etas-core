@@ -77,6 +77,12 @@ impl OperationContext {
         self
     }
 
+    pub(crate) fn resource_owner(&self) -> &ExecutionScope {
+        self.resource_scope
+            .as_ref()
+            .unwrap_or_else(|| self.signal.execution_scope())
+    }
+
     pub(crate) fn register_resource(
         &self,
     ) -> Result<super::OperationRegistration, crate::HostError> {

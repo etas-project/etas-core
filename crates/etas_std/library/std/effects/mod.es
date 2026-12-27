@@ -56,6 +56,8 @@ public effect Command {
     @default_handler
     action start<Capability0: std.host.sandbox.SandboxProfile>(command: std.host.command.Command, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandHandle ![];
     @default_handler
+    action reconnect<S: std.host.sandbox.SandboxProfile>(id: string, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.CommandHandle ![];
+    @default_handler
     action stop<Capability0: std.host.command.CommandHandle>(arg0: std.host.command.CommandHandle) -> std.host.command.CommandEvent ![];
     @default_handler
     action write<Capability0: std.host.command.CommandHandle>(handle: std.host.command.CommandHandle, body: bytes) -> unit ![];
@@ -63,6 +65,8 @@ public effect Command {
     action close_stdin<Capability0: std.host.command.CommandHandle>(handle: std.host.command.CommandHandle) -> unit ![];
     @default_handler
     action start_pty<S: std.host.sandbox.SandboxProfile>(command: std.host.command.Command, sandbox: std.host.sandbox.SandboxProfile, size: std.host.command.PtySize) -> std.host.command.PtyHandle ![Error<std.host.command.PtyError>];
+    @default_handler
+    action reconnect_pty<S: std.host.sandbox.SandboxProfile>(id: string, sandbox: std.host.sandbox.SandboxProfile) -> std.host.command.PtyHandle ![Error<std.host.command.PtyError>];
     @default_handler
     action read_pty<S: std.host.sandbox.SandboxProfile>(handle: std.host.command.PtyHandle, max_bytes: usize) -> std.host.command.PtyEvent ![Error<std.host.command.PtyError>];
     @default_handler
