@@ -180,7 +180,13 @@ impl Registry {
             return Ok((CommandProcessPayload::PtyHandle { id }, Some(report)));
         }
         let (action, process) = match &pty {
-            PtyOperation::Reconnect { process, .. } => ("reconnect_pty", process),
+            PtyOperation::Reconnect { process, profile, .. } => {
+                admit(authority, "reconnect_pty", profile)?;
+                if process.is_empty() {
+                    return Err(error("invalid_input"));
+                }
+                ("reconnect_pty", process)
+            }
             PtyOperation::Read { process, .. } => ("read_pty", process),
             PtyOperation::Write { process, .. } => ("write_pty", process),
             PtyOperation::Resize { process, .. } => ("resize_pty", process),
