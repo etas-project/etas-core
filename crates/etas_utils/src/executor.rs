@@ -34,7 +34,28 @@ pub struct CompilerExecutor {
     jobs: usize,
 }
 
+static RECLAIM: OnceLock<fn()> = OnceLock::new();
+
 impl CompilerExecutor {
+    /// The executable can opt in to returning unused allocator pages at
+    /// phase boundaries. Libraries neither choose nor configure an allocator.
+    pub fn on_reclaim(reclaim: fn()) -> Result<(), fn()> {
+        RECLAIM.set(reclaim)
+    }
+
+    /// Collect on the coordinator and each existing worker, without
+    /// starting a pool for a sequential request or nesting a broadcast.
+    pub fn reclaim_unused() {
+        let Some(reclaim) = RECLAIM.get() else { return };
+        let executor = CURRENT.with_borrow(Clone::clone);
+        if let Some(Some(pool)) = executor.as_ref().and_then(|e| e.team.pool.get())
+            && pool.current_thread_index().is_none()
+        {
+            pool.broadcast(|_| reclaim());
+        }
+        reclaim();
+    }
+
     /// Reuse an enclosing request without widening its parallelism limit.
     pub fn for_request(jobs: usize) -> Self {
         CURRENT.with_borrow(|current| match current {
