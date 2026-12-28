@@ -1,7 +1,10 @@
 //! Request-local admission for evictable compiler pages and transient work.
 //! Reservations never block. A coordinator can shrink a wave before dispatch,
 //! and an indivisible unit can make progress even when it exceeds the target.
-use crate::ProfileHandle;
+use crate::{
+    ProfileHandle,
+    compiler_memory::{self, MemoryChange, MemoryObserver, Operation, Owner},
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering::Relaxed},
@@ -9,6 +12,8 @@ use std::sync::{
 
 #[derive(Debug, Default)]
 struct Account {
+    observer: Option<MemoryObserver>,
+    max_batch: AtomicUsize,
     limit: usize,
     live: AtomicUsize,
     peak: AtomicUsize,
@@ -41,9 +46,52 @@ pub struct MemoryLease {
     bytes: usize,
     units: usize,
     transient: bool,
+    id: usize,
+    owner: Owner,
 }
 
 impl MemoryLease {
+    fn new(budget: &MemoryBudget, owner: Owner, bytes: usize, units: usize, op: Operation) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let id = if budget.0.observer.is_some() {
+            NEXT.fetch_add(1, Relaxed)
+        } else {
+            0
+        };
+        let lease = Self {
+            budget: budget.clone(),
+            bytes,
+            units,
+            transient: matches!(op, Operation::Pin),
+            id,
+            owner,
+        };
+        lease.change(op, 0, bytes);
+        lease
+    }
+    fn change(&self, operation: Operation, before: usize, after: usize) {
+        if let Some(observe) = self.budget.0.observer {
+            observe(MemoryChange {
+                id: self.id,
+                owner: self.owner,
+                operation,
+                before,
+                after,
+            });
+        }
+    }
+    pub fn record_borrow(&self) {
+        self.change(Operation::Borrow, self.bytes, self.bytes);
+    }
+    pub fn record_eviction(&self) {
+        self.change(Operation::Evict, self.bytes, 0);
+        self.budget.record_eviction(self.bytes);
+    }
+    pub fn record_reload(&self) {
+        self.change(Operation::Reload, 0, self.bytes);
+        self.budget.record_reload(self.bytes);
+    }
+
     /// A fault without space for residency may only be retained until
     /// the current set of references expires.
     pub fn transient(&self) -> bool {
@@ -72,6 +120,7 @@ impl MemoryLease {
             a.overestimation.fetch_add(delta, Relaxed);
             live.fetch_sub(delta, Relaxed);
         }
+        self.change(Operation::Reconcile, self.bytes, actual);
         self.bytes = actual;
     }
 
@@ -87,6 +136,7 @@ impl Drop for MemoryLease {
         let a = &self.budget.0;
         let counter = if self.transient { &a.pinned } else { &a.live };
         counter.fetch_sub(self.bytes, Relaxed);
+        self.change(Operation::Release, self.bytes, 0);
     }
 }
 
@@ -94,6 +144,7 @@ impl MemoryBudget {
     pub fn new(limit: usize) -> Self {
         Self(Arc::new(Account {
             limit,
+            observer: compiler_memory::memory_observer(),
             ..Account::default()
         }))
     }
@@ -111,24 +162,25 @@ impl MemoryBudget {
     /// Cache insertion may be declined. The page can then be used locally
     /// or the caller can retire unborrowed pages and try again.
     pub fn try_reserve(&self, bytes: usize) -> Option<MemoryLease> {
-        self.claim(bytes, 1, false)
+        self.try_reserve_for(Owner::Other, bytes)
+    }
+    pub fn try_reserve_for(&self, owner: Owner, bytes: usize) -> Option<MemoryLease> {
+        self.claim(owner, bytes, 1, false)
     }
 
     /// Reserve before decoding. Existing references into an arena cannot
     /// be invalidated mid-operation. Track the cost of those short borrows
     /// separately and never promote them into the retained page window.
     pub fn reserve_page(&self, bytes: usize) -> MemoryLease {
-        self.try_reserve(bytes).unwrap_or_else(|| {
+        self.reserve_page_for(Owner::Other, bytes)
+    }
+    pub fn reserve_page_for(&self, owner: Owner, bytes: usize) -> MemoryLease {
+        self.try_reserve_for(owner, bytes).unwrap_or_else(|| {
             let a = &self.0;
             a.peak_pinned
                 .fetch_max(a.pinned.fetch_add(bytes, Relaxed) + bytes, Relaxed);
             a.transient_bytes.fetch_add(bytes, Relaxed);
-            MemoryLease {
-                budget: self.clone(),
-                bytes,
-                units: 1,
-                transient: true,
-            }
+            MemoryLease::new(self, owner, bytes, 1, Operation::Pin)
         })
     }
 
@@ -148,11 +200,25 @@ impl MemoryBudget {
     /// Admit a prefix of an ordered batch. A singleton larger than the
     /// remaining budget runs on its own, even under a nested reservation.
     pub fn reserve_batch(&self, bytes_per_unit: usize, units: usize) -> MemoryLease {
-        self.claim(bytes_per_unit, units, true)
+        self.reserve_batch_for(Owner::Other, bytes_per_unit, units)
+    }
+    pub fn reserve_batch_for(
+        &self,
+        owner: Owner,
+        bytes_per_unit: usize,
+        units: usize,
+    ) -> MemoryLease {
+        self.claim(owner, bytes_per_unit, units, true)
             .expect("required batch always admitted")
     }
 
-    fn claim(&self, cost: usize, requested: usize, required: bool) -> Option<MemoryLease> {
+    fn claim(
+        &self,
+        owner: Owner,
+        cost: usize,
+        requested: usize,
+        required: bool,
+    ) -> Option<MemoryLease> {
         let a = &self.0;
         let mut live = a.live.load(Relaxed);
         loop {
@@ -181,12 +247,13 @@ impl MemoryBudget {
                     if cost > a.limit && units == 1 {
                         a.oversized.fetch_add(1, Relaxed);
                     }
-                    return Some(MemoryLease {
-                        budget: self.clone(),
-                        bytes,
-                        units,
-                        transient: false,
-                    });
+                    a.max_batch.fetch_max(bytes, Relaxed);
+                    let op = if cost > a.limit && units == 1 {
+                        Operation::Oversized
+                    } else {
+                        Operation::Admit
+                    };
+                    return Some(MemoryLease::new(self, owner, bytes, units, op));
                 }
             }
         }
@@ -209,6 +276,10 @@ impl MemoryBudget {
         let a = &self.0;
         for (counter, n) in [
             ("compiler.memory.limit_bytes", a.limit),
+            (
+                "compiler.memory.largest_admission_bytes",
+                a.max_batch.load(Relaxed),
+            ),
             // Admission is nonblocking: callers either narrow the batch,
             // evict an unborrowed page or run one unit on its own.
             ("compiler.memory.wait_ns", 0),
