@@ -117,7 +117,7 @@ impl std::fmt::Debug for Request {
 impl HostTraceRequest for Request {
     fn trace_payload(&self) -> HostTracePayload {
         HostTracePayload::new(
-            "ui",
+            self.operation.effect().to_ascii_lowercase(),
             format!("{}.{}", self.operation.effect(), self.operation.action()),
         )
     }
