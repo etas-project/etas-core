@@ -102,10 +102,12 @@ pub enum StdSourceRole {
     NativeByteStream,
     EffectTerminal,
     EffectClipboard,
+    EffectUi,
+    EffectNotification,
 }
 
 impl StdSourceRole {
-    pub const ALL: [Self; 114] = [
+    pub const ALL: [Self; 116] = [
         Self::Money,
         Self::Limit,
         Self::Primitive(StdPrimitiveType::Bool),
@@ -220,6 +222,8 @@ impl StdSourceRole {
         Self::NativeTrusted,
         Self::NativeUntrusted,
         Self::NativeByteStream,
+        Self::EffectUi,
+        Self::EffectNotification,
     ];
 
     pub fn path(self) -> &'static str {
@@ -320,6 +324,8 @@ impl StdSourceRole {
             Self::EffectBrowser => "std.effects.Browser",
             Self::EffectTerminal => "std.effects.Terminal",
             Self::EffectClipboard => "std.effects.Clipboard",
+            Self::EffectUi => "std.effects.Ui",
+            Self::EffectNotification => "std.effects.Notification",
             Self::EffectClock => "std.effects.Clock",
             Self::EffectCode => "std.effects.Code",
             Self::EffectNet => "std.effects.Net",
@@ -343,7 +349,7 @@ impl StdSourceRole {
 
     /// Only these identities have native Effect execution semantics. Ordinary
     /// std types are collected from source, rather than predeclared here.
-    pub const EXECUTION_EFFECTS: [Self; 21] = [
+    pub const EXECUTION_EFFECTS: [Self; 23] = [
         Self::EffectAgentic,
         Self::EffectNetwork,
         Self::EffectFileIO,
@@ -365,6 +371,8 @@ impl StdSourceRole {
         Self::EffectNet,
         Self::EffectStream,
         Self::EffectTls,
+        Self::EffectUi,
+        Self::EffectNotification,
     ];
 
     pub fn from_path(path: &str) -> Option<Self> {
@@ -395,7 +403,11 @@ impl StdSourceRole {
             Self::NativeQueue => &[Type],
             Self::NativeStack => &[Type],
             Self::EffectApproval => &[],
-            Self::EffectBrowser | Self::EffectTerminal | Self::EffectClipboard => &[],
+            Self::EffectBrowser
+            | Self::EffectTerminal
+            | Self::EffectClipboard
+            | Self::EffectUi
+            | Self::EffectNotification => &[],
             Self::EffectClock => &[],
             Self::EffectCode => &[],
             Self::EffectNet => &[],
@@ -643,6 +655,8 @@ impl StdSourceRole {
             // Service transport only. Each takeover request carries its own Terminal grant.
             Self::EffectTerminal => (29, false, R::Console),
             Self::EffectClipboard => (30, false, R::Clipboard),
+            Self::EffectUi => (31, false, R::Ui),
+            Self::EffectNotification => (32, false, R::Notification),
             Self::EffectClock => (21, false, R::Time),
             Self::EffectCode => (27, false, R::Compiler),
             Self::EffectNet => (22, false, R::Network),

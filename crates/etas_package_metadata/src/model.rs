@@ -1097,6 +1097,9 @@ pub struct ConstructorContract {
     Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, etas_core::RetainedSize,
 )]
 pub struct ConstructorField {
+    /// A literal initializer, retained independently of the field type.
+    #[serde(default)]
+    pub default_bool: Option<bool>,
     pub public: bool,
     pub name: String,
     pub ty: Type,

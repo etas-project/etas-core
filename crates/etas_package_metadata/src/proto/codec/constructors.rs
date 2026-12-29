@@ -14,6 +14,7 @@ pub(super) fn to_proto(contract: &ConstructorContract) -> ProtoConstructorContra
             .fields
             .iter()
             .map(|field| ProtoConstructorField {
+                default_bool: field.default_bool,
                 public: field.public,
                 name: field.name.clone(),
                 ty: Some(type_to_proto(&field.ty)),
@@ -63,6 +64,7 @@ pub(super) fn from_proto(
                     return Err(invalid("constructor field name is required"));
                 }
                 Ok(ConstructorField {
+                    default_bool: field.default_bool,
                     public: field.public,
                     name: field.name,
                     ty: type_from_proto(
@@ -133,6 +135,7 @@ mod tests {
             agent: false,
             fields: vec![
                 ConstructorField {
+                    default_bool: None,
                     public: true,
                     name: "z_first".into(),
                     ty: parameter.clone(),
@@ -156,6 +159,7 @@ mod tests {
                     }),
                 },
                 ConstructorField {
+                    default_bool: None,
                     public: true,
                     name: "a_second".into(),
                     ty: parameter,

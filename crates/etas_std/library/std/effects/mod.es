@@ -146,6 +146,80 @@ public effect Fs extends FileIO {
 public effect Clipboard {
     @default_handler
     action write_text(text: string) -> Result<unit, std.host.clipboard.ClipboardError> ![];
+    @default_handler
+    action read_text() -> Result<Option<string>, std.host.clipboard.ClipboardError> ![];
+    @default_handler
+    action read(mime: string) -> Result<Option<bytes>, std.host.clipboard.ClipboardError> ![];
+    @default_handler
+    action write(data: std.ui.TransferData) -> Result<unit, std.host.clipboard.ClipboardError> ![];
+}
+
+@std.role("std.effects.Ui")
+public effect Ui {
+    @default_handler
+    action open_app() -> std.ui.App ![Error<std.ui.UiError>];
+    @default_handler
+    action close_app(app: std.ui.App) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action capabilities(app: std.ui.App) -> std.ui.Capabilities ![Error<std.ui.UiError>];
+    @default_handler
+    action monitors(app: std.ui.App) -> Array<std.ui.Monitor> ![Error<std.ui.UiError>];
+    @default_handler
+    action appearance(app: std.ui.App) -> std.ui.Appearance ![Error<std.ui.UiError>];
+    @default_handler
+    action open_window(app: std.ui.App, options: std.ui.WindowOptions) -> std.ui.Window ![Error<std.ui.UiError>];
+    @default_handler
+    action metrics(window: std.ui.Window) -> std.ui.WindowMetrics ![Error<std.ui.UiError>];
+    @default_handler
+    action configure(window: std.ui.Window, options: std.ui.WindowOptions) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action set_cursor(window: std.ui.Window, cursor: std.ui.Cursor) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action capture_pointer(window: std.ui.Window, id: u64) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action release_pointer(window: std.ui.Window, id: u64) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action close_window(window: std.ui.Window) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action request_frame(window: std.ui.Window) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action request_frame_at(window: std.ui.Window, time: std.runtime.time.Instant) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action next_event(app: std.ui.App, timeout: Option<std.runtime.time.Duration>) -> Option<std.ui.AppEvent> ![Error<std.ui.UiError>];
+    @default_handler
+    action wake(waker: std.ui.Waker) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action set_ime(window: std.ui.Window, options: std.ui.ImeOptions) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action create_image(app: std.ui.App, data: std.ui.ImageData) -> std.ui.Image ![Error<std.ui.UiError>];
+    @default_handler
+    action update_image(image: std.ui.Image, region: std.ui.PixelRect, data: std.ui.ImageData) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action close_image(image: std.ui.Image) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action present(window: std.ui.Window, frame: std.ui.Frame) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action fonts(app: std.ui.App) -> Array<std.ui.Font> ![Error<std.ui.UiError>];
+    @default_handler
+    action load_font(app: std.ui.App, data: bytes) -> std.ui.Font ![Error<std.ui.UiError>];
+    @default_handler
+    action layout_text(app: std.ui.App, text: string, style: std.ui.TextStyle, constraints: std.ui.TextConstraints) -> std.ui.TextLayout ![Error<std.ui.UiError>];
+    @default_handler
+    action start_drag(window: std.ui.Window, data: std.ui.TransferData) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action set_menu(window: std.ui.Window, items: Array<std.ui.MenuItem>) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action update_accessibility(window: std.ui.Window, delta: std.ui.AccessibilityUpdate) -> unit ![Error<std.ui.UiError>];
+    @default_handler
+    action open_file_dialog<R ~ Region>(app: std.ui.App, root: WorkspacePath<R>, options: std.ui.FileDialog) -> Option<WorkspacePath<R>> ![Error<std.ui.UiError>];
+    @default_handler
+    action save_file_dialog<R ~ Region>(app: std.ui.App, root: WorkspacePath<R>, options: std.ui.FileDialog) -> Option<WorkspacePath<R>> ![Error<std.ui.UiError>];
+}
+
+@std.role("std.effects.Notification")
+public effect Notification extends Human {
+    @default_handler
+    action show(app: std.ui.App, options: std.ui.NotificationOptions) -> unit ![Error<std.ui.UiError>];
 }
 
 @std.role("std.effects.Terminal")

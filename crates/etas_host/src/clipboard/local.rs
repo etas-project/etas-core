@@ -16,7 +16,10 @@ mod platform {
     #[derive(Default)]
     pub(super) struct Clipboard;
     impl Clipboard {
-        pub(super) fn write_text(&mut self, _: String) -> Result<(), super::ClipboardError> {
+        pub(super) fn execute(
+            &mut self,
+            _: super::ClipboardOperation,
+        ) -> Result<super::ClipboardValue, super::ClipboardError> {
             Err(super::ClipboardError::Unavailable)
         }
     }
@@ -34,7 +37,7 @@ impl std::fmt::Debug for LocalClipboardClient {
 }
 
 impl ClipboardClient for LocalClipboardClient {
-    fn write_text<'a>(
+    fn execute<'a>(
         &'a self,
         request: ClipboardRequest,
         operation: &'a OperationContext,
@@ -43,13 +46,20 @@ impl ClipboardClient for LocalClipboardClient {
         Box::pin(async move {
             request.budget.check_time()?;
             operation.signal().check()?;
-            if !request
-                .authority
-                .allows(&ActionInstance::new("Clipboard", "write_text", vec![]))
-            {
+            if !request.authority.allows(&ActionInstance::new(
+                "Clipboard",
+                request.operation.action(),
+                vec![],
+            )) {
                 return Ok(ClipboardResponse {
                     id: request.id,
                     result: Err(ClipboardError::Denied),
+                });
+            }
+            if let Err(error) = request.operation.validate() {
+                return Ok(ClipboardResponse {
+                    id: request.id,
+                    result: Err(error),
                 });
             }
             operation
@@ -59,7 +69,7 @@ impl ClipboardClient for LocalClipboardClient {
                         Ok(mut clipboard) => {
                             operation.signal().check()?;
                             request.budget.check_time()?;
-                            clipboard.write_text(request.text)
+                            clipboard.execute(request.operation)
                         }
                         Err(_) => Err(ClipboardError::Unavailable),
                     };

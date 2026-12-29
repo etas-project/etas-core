@@ -125,7 +125,7 @@ struct ProcessClock {
     epoch: std::time::Instant,
 }
 
-fn monotonic(run: crate::replay::ReplayKeyId) -> Result<ClockObservation, HostError> {
+pub(crate) fn monotonic(run: crate::replay::ReplayKeyId) -> Result<ClockObservation, HostError> {
     // One epoch per process; a restored observation from a different process
     // keeps its old domain and cannot silently acquire this new epoch.
     static CLOCK: std::sync::Mutex<Option<ProcessClock>> = std::sync::Mutex::new(None);

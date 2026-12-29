@@ -65,6 +65,8 @@ pub enum CallableValueHostRequirement {
     SecretAccess = 15,
     Compiler = 16,
     Clipboard = 17,
+    Ui = 18,
+    Notification = 19,
 }
 
 #[derive(

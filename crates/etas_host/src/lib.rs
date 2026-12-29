@@ -18,6 +18,7 @@ pub mod sandbox;
 pub mod secret;
 pub mod session;
 mod storage;
+pub mod ui;
 pub use storage::limits::{StorageLimits, ValueBudget};
 pub use storage::outcome::{
     CommitStatus, ConfirmedOutcome, ReceiptLookup, StorageDurability, StorageWriteEvidence,
@@ -37,7 +38,8 @@ pub use browser::{
     BrowserProtocolRequest, BrowserProtocolResponse, UnavailableBrowserProtocolClient,
 };
 pub use clipboard::{
-    ClipboardClient, ClipboardError, ClipboardRequest, ClipboardResponse, LocalClipboardClient,
+    CLIPBOARD_MAX_BYTES, CLIPBOARD_MAX_FORMATS, ClipboardClient, ClipboardError,
+    ClipboardOperation, ClipboardRequest, ClipboardResponse, ClipboardValue, LocalClipboardClient,
 };
 pub use clock::{ClockObservation, ClockOperation, ClockRequest, ClockResponse};
 pub use command::{

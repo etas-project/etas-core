@@ -1,7 +1,8 @@
 use etas_host::{
-    AuthorityContext, ClipboardClient, ClipboardError, ClipboardRequest, ClipboardResponse,
-    ExecutionBudget, HostActionGrant, HostRequestId, HostTraceDigestKey, HostTraceFieldSensitivity,
-    HostTraceMetadata, HostTraceRequest, LocalClipboardClient, TraceContext, TraceId,
+    AuthorityContext, ClipboardClient, ClipboardError, ClipboardOperation, ClipboardRequest,
+    ClipboardResponse, ClipboardValue, ExecutionBudget, HostActionGrant, HostRequestId,
+    HostTraceDigestKey, HostTraceMetadata, HostTraceRequest, LocalClipboardClient, TraceContext,
+    TraceId,
     execution::{ExecutionScope, ExternalOutcome, OperationResponse},
 };
 
@@ -12,7 +13,7 @@ fn request(grants: Vec<HostActionGrant>) -> ClipboardRequest {
     authority.grants = grants;
     ClipboardRequest {
         id: HostRequestId(77),
-        text: TEXT.into(),
+        operation: ClipboardOperation::WriteText(TEXT.into()),
         authority,
         trace: TraceContext::root(TraceId(77)),
         budget: ExecutionBudget::default(),
@@ -25,10 +26,7 @@ async fn execute(client: &LocalClipboardClient, request: ClipboardRequest) -> Cl
         .register(None, Some(request.id), request.trace.clone())
         .unwrap();
     operation.begin_dispatch().unwrap();
-    let response = client
-        .write_text(request, operation.context())
-        .await
-        .unwrap();
+    let response = client.execute(request, operation.context()).await.unwrap();
     operation
         .complete(response.external_outcome(), vec![])
         .unwrap();
@@ -61,11 +59,7 @@ fn clipboard_trace_and_debug_do_not_disclose_selected_text() {
     )
     .unwrap();
     assert_eq!(metadata.qualified_action, "Clipboard.write_text");
-    assert_eq!(
-        metadata.fields[0].sensitivity,
-        HostTraceFieldSensitivity::Sensitive
-    );
-    assert!(metadata.fields[0].value.is_none());
+    assert!(metadata.fields.is_empty());
     assert!(!format!("{metadata:?}").contains("selected"));
 }
 
@@ -108,7 +102,7 @@ async fn desktop_clipboard_preserves_selected_text() {
         request(vec![HostActionGrant::allow("Clipboard", "write_text")]),
     )
     .await;
-    assert_eq!(response.result, Ok(()));
+    assert_eq!(response.result, Ok(ClipboardValue::Written));
     let mut reader = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         let mut command = tokio::process::Command::new("wl-paste");
         command.args(["--no-newline", "--type", "text/plain;charset=utf-8"]);
@@ -131,4 +125,88 @@ async fn desktop_clipboard_preserves_selected_text() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, TEXT.as_bytes());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn old_grant_is_limited_to_writing_text() {
+    let client = LocalClipboardClient::default();
+    for operation in [
+        ClipboardOperation::ReadText,
+        ClipboardOperation::Read("text/plain".into()),
+        ClipboardOperation::Write(vec![("text/plain".into(), TEXT.as_bytes().to_vec())]),
+    ] {
+        let mut r = request(vec![HostActionGrant::allow("Clipboard", "write_text")]);
+        r.operation = operation;
+        let response = execute(&client, r).await;
+        assert_eq!(response.result, Err(ClipboardError::Denied));
+    }
+}
+
+#[test]
+fn validates_item_and_hides_read_payloads() {
+    assert_eq!(
+        ClipboardOperation::Read("bad".into()).validate(),
+        Err(ClipboardError::InvalidData)
+    );
+    assert_eq!(
+        ClipboardOperation::Write(vec![(
+            "image/png".into(),
+            vec![0; etas_host::CLIPBOARD_MAX_BYTES + 1]
+        )])
+        .validate(),
+        Err(ClipboardError::LimitExceeded)
+    );
+    assert!(!format!("{:?}", ClipboardValue::Text(Some(TEXT.into()))).contains("selected"));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "use a separate Xvfb display"]
+async fn native_multi_format_clipboard() {
+    use ClipboardOperation::*;
+    async fn call(c: &LocalClipboardClient, op: ClipboardOperation) -> ClipboardValue {
+        let mut req = request(vec![HostActionGrant::allow("Clipboard", op.action())]);
+        req.operation = op;
+        execute(c, req).await.result.unwrap()
+    }
+    let writer = LocalClipboardClient::default();
+    let reader = LocalClipboardClient::default();
+    let pixels = vec![77; 256 * 1024 + 7];
+    assert_eq!(
+        call(
+            &writer,
+            Write(vec![
+                ("text/plain".into(), TEXT.as_bytes().to_vec()),
+                ("application/test".into(), pixels.clone()),
+                ("application/empty".into(), vec![])
+            ])
+        )
+        .await,
+        ClipboardValue::Written
+    );
+    assert_eq!(
+        call(&reader, ReadText).await,
+        ClipboardValue::Text(Some(TEXT.into()))
+    );
+    assert_eq!(
+        call(&reader, Read("application/test".into())).await,
+        ClipboardValue::Bytes(Some(pixels))
+    );
+    assert_eq!(
+        call(&reader, Read("application/empty".into())).await,
+        ClipboardValue::Bytes(Some(vec![]))
+    );
+    assert_eq!(
+        call(&reader, Read("application/absent".into())).await,
+        ClipboardValue::Bytes(None)
+    );
+    call(&writer, WriteText("".into())).await;
+    assert_eq!(
+        call(&reader, ReadText).await,
+        ClipboardValue::Text(Some("".into()))
+    );
+    assert_eq!(
+        call(&reader, Read("application/test".into())).await,
+        ClipboardValue::Bytes(None)
+    );
 }

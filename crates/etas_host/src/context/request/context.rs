@@ -18,4 +18,5 @@ pub enum HostRequestKind {
     Browser,
     Command,
     Policy,
+    Ui,
 }

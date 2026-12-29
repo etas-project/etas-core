@@ -145,6 +145,8 @@ pub enum StdRuntimeRequirement {
     RuntimeHandler,
     TaskScheduler,
     Clipboard,
+    Ui,
+    Notification,
 }
 
 impl EffectActionDecl {

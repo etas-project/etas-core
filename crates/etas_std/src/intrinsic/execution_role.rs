@@ -292,6 +292,7 @@ impl StdExecutionRole {
             Self::ResourceScope => &[
                 "std.resource.Scope",
                 "std.agent.session.LeaseScope",
+                "std.ui.UiScope",
                 "std.terminal.SuspensionScope",
             ],
             Self::AgentWithBody => &["std.compiler.AgentDef"],

@@ -1077,6 +1077,8 @@ pub struct ProtoConstructorContract {
 
 #[derive(Clone, PartialEq, Message)]
 pub struct ProtoConstructorField {
+    #[prost(bool, optional, tag = "5")]
+    pub default_bool: Option<bool>,
     #[prost(bool, tag = "4")]
     pub public: bool,
     #[prost(string, tag = "1")]
