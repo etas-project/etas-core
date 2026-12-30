@@ -268,15 +268,78 @@ impl Service {
                 request.budget.check_time()?;
                 Err(crate::HostError::new(crate::HostErrorCode::TimedOut,"UI deadline reached"))
             },
-            result=self.dispatch(op,request.owner,request.args,allowed)=>Ok(Response{id:request.id,result}),
+            result=self.dispatch_owned(op,request.owner,request.args,allowed)=>Ok(Response{id:request.id,result}),
         }
     }
+    /// The fast presentation encoding may omit a resident drawing. The
+    /// caller must retain its own endpoint until the submission completes.
+    pub fn layout_cached(&self, owner: u64, slot: u64) -> bool {
+        #[cfg(feature = "graphics")]
+        if let Ok(app) = self.session(owner) {
+            return app.resources.lock().unwrap().text.cached(slot);
+        }
+        let _ = (owner, slot);
+        false
+    }
+
+    /// Check a projected frame before any rendering. No speculative
+    /// submission or second presentation is needed on a cache miss.
+    pub fn frame_cached(&self, owner: u64, frame: &V) -> bool {
+        #[cfg(feature = "graphics")]
+        if let (Ok(app), Ok(ops)) = (
+            self.session(owner),
+            frame.field("ops").and_then(Value::list),
+        ) {
+            let resources = app.resources.lock().unwrap();
+            return ops.iter().all(|op| match op.case() {
+                Ok(("DrawText", [layout, _])) => layout
+                    .endpoint()
+                    .is_ok_and(|slot| resources.text.cached(slot)),
+                _ => true,
+            });
+        }
+        let _ = (owner, frame);
+        true
+    }
+
+    /// Scoped layout clients own the rendering snapshot with their value.
+    /// Other actions use the same owner and authority checks as ID-only ABC.
+    pub async fn dispatch_owned(
+        &self,
+        op: Operation,
+        owner: u64,
+        args: Vec<V>,
+        allowed: bool,
+    ) -> Result<V, Error> {
+        self.dispatch_inner(op, owner, args, allowed, true).await
+    }
+
+    fn session(&self, owner: u64) -> Result<Arc<Session>, Error> {
+        let all = self.0.sessions.lock().unwrap();
+        all.get(&owner).cloned().ok_or(if all.is_empty() {
+            Error::Closed
+        } else {
+            Error::WrongOwner
+        })
+    }
+
     pub async fn dispatch(
         &self,
         op: Operation,
         owner: u64,
         args: Vec<V>,
         allowed: bool,
+    ) -> Result<V, Error> {
+        self.dispatch_inner(op, owner, args, allowed, false).await
+    }
+
+    async fn dispatch_inner(
+        &self,
+        op: Operation,
+        owner: u64,
+        args: Vec<V>,
+        allowed: bool,
+        owned_layout: bool,
     ) -> Result<V, Error> {
         if !allowed {
             return Err(Error::Denied);
@@ -308,14 +371,7 @@ impl Service {
             app.wake()?;
             return Ok(V::Unit);
         }
-        let app = {
-            let all = self.0.sessions.lock().unwrap();
-            all.get(&owner).cloned().ok_or(if all.is_empty() {
-                Error::Closed
-            } else {
-                Error::WrongOwner
-            })?
-        };
+        let app = self.session(owner)?;
         if op == Operation::CloseApp {
             if endpoint != app.key {
                 return Err(Error::WrongOwner);
@@ -323,7 +379,7 @@ impl Service {
             self.finish_owner(owner).await?;
             return Ok(V::Unit);
         }
-        app.request(op, endpoint, args).await
+        app.request(op, endpoint, args, owned_layout).await
     }
 }
 

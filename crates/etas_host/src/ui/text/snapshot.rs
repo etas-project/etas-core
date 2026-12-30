@@ -140,7 +140,7 @@ impl Snapshot {
         Ok(())
     }
 
-    pub(super) fn value(self, key: u64) -> V {
+    pub(super) fn value(self, endpoint: V) -> V {
         let mut carets = Vec::with_capacity(2 * self.carets.len());
         for (offset, sides) in self.carets {
             for (i, name) in ["Upstream", "Downstream"].into_iter().enumerate() {
@@ -154,7 +154,7 @@ impl Snapshot {
             }
         }
         record([
-            ("endpoint", V::UInt(key.into())),
+            ("endpoint", endpoint),
             ("extent", size(self.width, self.height)),
             ("rows", V::List(self.rows)),
             ("runs", V::List(self.glyphs)),

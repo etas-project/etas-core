@@ -26,7 +26,7 @@ fn submitted_pixels_survive_cropped_image_updates_and_close() -> Result<(), Erro
         ),
         ("rgba", V::Bytes(vec![0, 255, 0, 255, 255, 0, 0, 255])),
     ]);
-    let image = app.call(Operation::CreateImage, &[V::Unit, data])?;
+    let image = app.call(Operation::CreateImage, &[V::Unit, data], false)?;
     let draw = frame(
         2,
         2,
@@ -37,10 +37,14 @@ fn submitted_pixels_survive_cropped_image_updates_and_close() -> Result<(), Erro
     );
     let submitted = app.present(&draw, (2, 2), 1.)?;
     let update = record([("size", one), ("rgba", V::Bytes(vec![0, 0, 255, 255]))]);
-    app.call(Operation::UpdateImage, &[image.clone(), region, update])?;
+    app.call(
+        Operation::UpdateImage,
+        &[image.clone(), region, update],
+        false,
+    )?;
     let next = app.present(&draw, (2, 2), 1.)?;
-    app.call(Operation::CloseImage, std::slice::from_ref(&image))?;
-    app.call(Operation::CloseImage, &[image])?;
+    app.call(Operation::CloseImage, std::slice::from_ref(&image), false)?;
+    app.call(Operation::CloseImage, &[image], false)?;
     assert_eq!(submitted, vec![0xff0000; 4]);
     assert_eq!(next, vec![0x0000ff; 4]);
     assert_eq!(app.present(&draw, (2, 2), 1.), Err(Error::Closed));
@@ -105,7 +109,7 @@ fn mesh_respects_path_clip_transform_and_layer() -> Result<(), Error> {
 #[test]
 fn mixed_direction_layout_retains_utf8_carets_and_draws_snapshot() -> Result<(), Error> {
     let mut app = Resources::default();
-    let fonts = app.call(Operation::Fonts, &[V::Unit])?;
+    let fonts = app.call(Operation::Fonts, &[V::Unit], false)?;
     let Some(font) = fonts.list()?.first() else {
         return Ok(());
     };
@@ -122,10 +126,11 @@ fn mixed_direction_layout_retains_utf8_carets_and_draws_snapshot() -> Result<(),
     ]);
     let text = "a\u{301} 中文 👩‍💻\nabc אבג";
     let mut request = [V::Unit, V::String(text.into()), style, constraints];
-    let layout = app.call(Operation::LayoutText, &request)?;
+    let layout = app.call(Operation::LayoutText, &request, false)?;
     assert_eq!(
         layout.endpoint()?,
-        app.call(Operation::LayoutText, &request)?.endpoint()?
+        app.call(Operation::LayoutText, &request, false)?
+            .endpoint()?
     );
     assert_eq!(layout.field("rows")?.list()?.len(), 2);
     let stops = layout
@@ -153,8 +158,17 @@ fn mixed_direction_layout_retains_utf8_carets_and_draws_snapshot() -> Result<(),
     assert!(first.iter().any(|&p| p != 0));
     // A pending frame only needs the endpoint, even after later layouts.
     request[1] = V::String("new text".into());
-    app.call(Operation::LayoutText, &request)?;
+    app.call(Operation::LayoutText, &request, false)?;
     assert_eq!(first, app.present(&content, (240, 60), 1.)?);
+    // An owned endpoint in a saved frame still has the same pixels
+    // after unrelated text has replaced every warm drawing.
+    let old = app.text.layout(text, &request[2], &request[3], true)?;
+    let saved = frame(240, 60, vec![variant("DrawText", vec![old, point(0., 0.)])]);
+    for i in 0..256 {
+        app.text
+            .layout(&i.to_string(), &request[2], &request[3], true)?;
+    }
+    assert_eq!(first, app.present(&saved, (240, 60), 1.)?);
     Ok(())
 }
 

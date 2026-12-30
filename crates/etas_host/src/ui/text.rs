@@ -9,6 +9,7 @@ use etas_builtin::text::unicode::next_grapheme_boundary;
 use std::{collections::HashMap, sync::Arc};
 use tiny_skia::{FilterQuality, Mask, Pixmap, PixmapPaint, Point, Transform};
 
+mod drawing;
 mod snapshot;
 use snapshot::{Bitmap, Snapshot};
 
@@ -20,8 +21,9 @@ pub(super) struct Fonts {
     system: Option<Box<FontSystem>>,
     handles: HashMap<fontdb::ID, u64>,
     faces: HashMap<u64, fontdb::ID>,
-    // Endpoint IDs can be copied freely by guests. Keep the immutable
-    // drawing instructions, never a permanent pixel allocation per ID.
+    drawings: drawing::Drawings,
+    last_owned: Option<(LayoutKey, V)>,
+    // Legacy callers have ID-only endpoints and cannot restore a cache miss.
     requests: HashMap<LayoutKey, u64>,
     layouts: HashMap<u64, (Box<[PhysicalGlyph]>, [u8; 4])>,
     recent: Option<(u64, V)>,
@@ -56,7 +58,7 @@ pub(super) struct FrameText {
 
 impl FrameText {
     pub(super) fn track(&mut self, layout: &V) -> Result<(), Error> {
-        *self.remaining.entry(layout.endpoint()?).or_default() += 1;
+        *self.remaining.entry(drawing::key(layout)?).or_default() += 1;
         Ok(())
     }
 
@@ -130,10 +132,21 @@ impl Fonts {
         self.retained -= self.requests.keys().map(LayoutKey::bytes).sum::<usize>();
         self.requests.clear();
         self.recent = None;
+        self.last_owned = None;
         font_value(system, &mut self.handles, &mut self.faces, first)
     }
 
-    pub(super) fn layout(&mut self, text: &str, style: &V, constraints: &V) -> Result<V, Error> {
+    pub(super) fn cached(&self, slot: u64) -> bool {
+        self.drawings.get(slot).is_some()
+    }
+
+    pub(super) fn layout(
+        &mut self,
+        text: &str,
+        style: &V,
+        constraints: &V,
+        owned: bool,
+    ) -> Result<V, Error> {
         let size = style.field("size")?.number()?;
         let height = style
             .field("line_height")?
@@ -183,13 +196,23 @@ impl Fonts {
             wrap,
             color,
         };
-        let existing = self.requests.get(&request).copied();
+        if owned
+            && let Some((last, value)) = &self.last_owned
+            && last == &request
+        {
+            return Ok(value.clone());
+        }
+        let existing = if owned {
+            None
+        } else {
+            self.requests.get(&request).copied()
+        };
         if let Some((id, value)) = &self.recent
             && Some(*id) == existing
         {
             return Ok(value.clone());
         }
-        if existing.is_none() && self.layouts.len() >= 65536 {
+        if !owned && existing.is_none() && self.layouts.len() >= 65536 {
             return Err(Error::LimitExceeded);
         }
         let system = self
@@ -231,6 +254,13 @@ impl Fonts {
                 font_value(system, &mut self.handles, &mut self.faces, face)
             })?;
         }
+        if owned {
+            let physical = std::mem::take(&mut snapshot.physical).into_boxed_slice();
+            let endpoint = self.seal(id(), (physical, color))?;
+            let value = snapshot.value(endpoint);
+            self.last_owned = (text.len() <= 256).then(|| (request, value.clone()));
+            return Ok(value);
+        }
         let key = if let Some(key) = existing {
             key
         } else {
@@ -245,7 +275,7 @@ impl Fonts {
             self.requests.insert(request, key);
             key
         };
-        let value = snapshot.value(key);
+        let value = snapshot.value(V::UInt(key.into()));
         // Avoid holding a second deep copy of large query results.
         if text.len() <= 256 {
             self.recent = Some((key, value.clone()));
@@ -262,9 +292,17 @@ impl Fonts {
         transform: Transform,
         clip: Option<&Mask>,
     ) -> Result<(), Error> {
-        let key = handle.endpoint()?;
-        let (glyphs, color) = self.layouts.get(&key).ok_or(Error::WrongOwner)?;
+        let key = drawing::key(handle)?;
         if !frame.bitmaps.contains_key(&key) {
+            if self.drawings.get(key).is_none() && !self.layouts.contains_key(&key) {
+                let drawing = self.restore(handle, key)?;
+                self.drawings.insert(key, drawing);
+            }
+            let (glyphs, color) = self
+                .drawings
+                .get(key)
+                .or_else(|| self.layouts.get(&key))
+                .ok_or(Error::WrongOwner)?;
             let system = self.system.as_deref_mut().ok_or(Error::WrongOwner)?;
             let bitmap = Snapshot::rasterize(glyphs, system, *color, |size| {
                 frame.reserve(size, RASTER_BYTES - self.retained)

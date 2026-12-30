@@ -72,7 +72,7 @@ pub(super) struct Session {
     #[cfg(all(feature = "desktop", target_os = "linux"))]
     desktop: Option<desktop::Port>,
     #[cfg(feature = "graphics")]
-    resources: Arc<Mutex<render::Resources>>,
+    pub(super) resources: Arc<Mutex<render::Resources>>,
     windows: Mutex<HashSet<u64>>,
     pub virtual_platform: Mutex<platform::Virtual>,
     pub(super) pixels: Mutex<HashMap<u64, Vec<u32>>>,
@@ -126,7 +126,13 @@ impl Session {
     pub fn wake(&self) -> Result<(), Error> {
         self.mailbox.send(None, "Wake", None)
     }
-    pub async fn request(&self, op: Operation, key: u64, mut args: Vec<V>) -> Result<V, Error> {
+    pub async fn request(
+        &self,
+        op: Operation,
+        key: u64,
+        mut args: Vec<V>,
+        _owned_layout: bool,
+    ) -> Result<V, Error> {
         use Operation::*;
         match op {
             OpenWindow | Capabilities | Monitors | Appearance | NextEvent | CreateImage | Fonts
@@ -240,7 +246,7 @@ impl Session {
                 {
                     let resources = self.resources.clone();
                     return tokio::task::spawn_blocking(move || {
-                        resources.lock().unwrap().call(op, &args)
+                        resources.lock().unwrap().call(op, &args, _owned_layout)
                     })
                     .await
                     .map_err(|_| Platform)?;

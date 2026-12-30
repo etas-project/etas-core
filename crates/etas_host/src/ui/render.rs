@@ -16,7 +16,7 @@ const FRAME_BYTES: usize = 192 << 20;
 #[derive(Default)]
 pub(super) struct Resources {
     images: image::Images,
-    text: text::Fonts,
+    pub(super) text: text::Fonts,
 }
 
 fn dimensions(size: &V) -> Result<(u32, u32), Error> {
@@ -286,7 +286,12 @@ impl Canvas {
 }
 
 impl Resources {
-    pub(super) fn call(&mut self, op: Operation, args: &[V]) -> Result<V, Error> {
+    pub(super) fn call(
+        &mut self,
+        op: Operation,
+        args: &[V],
+        owned_layout: bool,
+    ) -> Result<V, Error> {
         match (op, args) {
             (Operation::CreateImage, [_, data]) => self.images.create(data),
             (Operation::UpdateImage, [image, region, data]) => {
@@ -296,7 +301,8 @@ impl Resources {
             (Operation::Fonts, [_]) => self.text.fonts(),
             (Operation::LoadFont, [_, data]) => self.text.load(data),
             (Operation::LayoutText, [_, text, style, constraints]) => {
-                self.text.layout(text.text()?, style, constraints)
+                self.text
+                    .layout(text.text()?, style, constraints, owned_layout)
             }
             _ => Err(InvalidInput),
         }
