@@ -73,6 +73,7 @@ pub(super) struct Session {
     desktop: Option<desktop::Port>,
     #[cfg(feature = "graphics")]
     pub(super) resources: Arc<Mutex<render::Resources>>,
+    pub(super) pending: Mutex<Option<PendingFrame>>,
     windows: Mutex<HashSet<u64>>,
     pub virtual_platform: Mutex<platform::Virtual>,
     pub(super) pixels: Mutex<HashMap<u64, Vec<u32>>>,
@@ -104,6 +105,7 @@ impl Session {
             },
             #[cfg(feature = "graphics")]
             resources: Arc::default(),
+            pending: Mutex::default(),
             windows: Mutex::default(),
             virtual_platform: Mutex::default(),
             pixels: Mutex::default(),

@@ -33,15 +33,24 @@ impl Drawings {
         self.entries.get(&key)
     }
 
-    pub(super) fn insert(&mut self, key: u64, drawing: Drawing) {
-        self.bytes += std::mem::size_of_val(&*drawing.0);
-        self.entries.insert(key, drawing);
-        self.fifo.push_back(key);
-        while self.entries.len() > MAX_CACHED || self.bytes > MAX_BYTES {
+    pub(super) fn admit(&mut self, key: u64, drawing: Drawing, pinned: impl Fn(u64) -> bool) {
+        let bytes = std::mem::size_of_val(&*drawing.0);
+        if bytes > MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= MAX_CACHED || self.bytes + bytes > MAX_BYTES {
+            // A full working set can exceed the cache. Do not cycle through
+            // entries needed by this frame just to admit a cold layout.
+            if self.fifo.front().is_some_and(|&slot| pinned(slot)) {
+                return;
+            }
             let old = self.fifo.pop_front().unwrap();
             let (glyphs, _) = self.entries.remove(&old).unwrap();
             self.bytes -= std::mem::size_of_val(&*glyphs);
         }
+        self.bytes += bytes;
+        self.entries.insert(key, drawing);
+        self.fifo.push_back(key);
     }
 }
 
@@ -70,7 +79,7 @@ impl Fonts {
         }
         let tag = hmac::sign(self.drawings.signer.as_ref().unwrap(), &data);
         data.extend(tag.as_ref());
-        self.drawings.insert(slot, drawing);
+        self.drawings.admit(slot, drawing, |_| false);
         Ok(record([
             ("slot", V::UInt(slot.into())),
             ("drawing", V::Bytes(data)),

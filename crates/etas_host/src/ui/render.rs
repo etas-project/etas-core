@@ -101,8 +101,8 @@ enum State {
     Layer(Pixmap, PixmapPaint),
 }
 
-struct Canvas {
-    text: text::FrameText,
+struct Canvas<'a> {
+    text: text::FrameText<'a>,
     target: Pixmap,
     transform: Transform,
     clip: Option<Mask>,
@@ -111,7 +111,7 @@ struct Canvas {
     work: usize,
 }
 
-impl Canvas {
+impl Canvas<'_> {
     fn reserve(&mut self, bytes: usize) -> Result<(), Error> {
         self.available = self.available.checked_sub(bytes).ok_or(LimitExceeded)?;
         Ok(())

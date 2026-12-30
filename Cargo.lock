@@ -936,7 +936,7 @@ dependencies = [
 
 [[package]]
 name = "etas_host"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "abc-ui-platform",
  "abc-ui-protocol",

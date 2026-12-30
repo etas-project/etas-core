@@ -50,15 +50,20 @@ impl LayoutKey {
 }
 
 #[derive(Default)]
-pub(super) struct FrameText {
-    remaining: HashMap<u64, usize>,
+pub(super) struct FrameText<'a> {
+    // The first use can provide the drawing for every occurrence of a slot,
+    // including re-rasterization after dropping a bitmap under pressure.
+    layouts: HashMap<u64, (&'a V, usize)>,
     bitmaps: HashMap<u64, Bitmap>,
     bytes: usize,
 }
 
-impl FrameText {
-    pub(super) fn track(&mut self, layout: &V) -> Result<(), Error> {
-        *self.remaining.entry(drawing::key(layout)?).or_default() += 1;
+impl<'a> FrameText<'a> {
+    pub(super) fn track(&mut self, layout: &'a V) -> Result<(), Error> {
+        self.layouts
+            .entry(drawing::key(layout)?)
+            .or_insert((layout, 0))
+            .1 += 1;
         Ok(())
     }
 
@@ -285,7 +290,7 @@ impl Fonts {
 
     pub(super) fn draw(
         &mut self,
-        frame: &mut FrameText,
+        frame: &mut FrameText<'_>,
         handle: &V,
         at: Point,
         target: &mut Pixmap,
@@ -294,19 +299,25 @@ impl Fonts {
     ) -> Result<(), Error> {
         let key = drawing::key(handle)?;
         if !frame.bitmaps.contains_key(&key) {
-            if self.drawings.get(key).is_none() && !self.layouts.contains_key(&key) {
-                let drawing = self.restore(handle, key)?;
-                self.drawings.insert(key, drawing);
-            }
-            let (glyphs, color) = self
-                .drawings
-                .get(key)
-                .or_else(|| self.layouts.get(&key))
-                .ok_or(Error::WrongOwner)?;
+            // All warm IDs named by this frame stay pinned until submission
+            // finishes. A cold drawing can always be used directly, even if
+            // it does not fit in the cache alongside the pinned set.
+            let resident = self.drawings.get(key).or_else(|| self.layouts.get(&key));
+            let restored = if resident.is_none() {
+                let (first, _) = frame.layouts.get(&key).ok_or(Error::InvalidInput)?;
+                Some(self.restore(first, key)?)
+            } else {
+                None
+            };
+            let (glyphs, color) = resident.or(restored.as_ref()).ok_or(Error::WrongOwner)?;
             let system = self.system.as_deref_mut().ok_or(Error::WrongOwner)?;
             let bitmap = Snapshot::rasterize(glyphs, system, *color, |size| {
                 frame.reserve(size, RASTER_BYTES - self.retained)
             })?;
+            if let Some(drawing) = restored {
+                self.drawings
+                    .admit(key, drawing, |slot| frame.layouts.contains_key(&slot));
+            }
             frame.bitmaps.insert(key, bitmap);
         }
         let layout = &frame.bitmaps[&key];
@@ -326,7 +337,7 @@ impl Fonts {
             transform,
             clip,
         );
-        let uses = frame.remaining.get_mut(&key).ok_or(Error::InvalidInput)?;
+        let (_, uses) = frame.layouts.get_mut(&key).ok_or(Error::InvalidInput)?;
         *uses -= 1;
         if *uses == 0 {
             frame.bytes -= layout.pixels.data().len();
