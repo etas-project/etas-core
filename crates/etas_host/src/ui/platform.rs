@@ -4,13 +4,13 @@ use super::*;
 use Error::{InvalidInput, LimitExceeded};
 use std::collections::{HashMap, HashSet};
 
-pub(super) fn capabilities(native: bool, dialogs: bool) -> V {
+pub(super) fn capabilities(native: bool, drag: bool, dialogs: bool) -> V {
     record([
         ("ime", V::Bool(true)),
         ("pointer_capture", V::Bool(true)),
         ("touch", V::Bool(true)),
         ("pen", V::Bool(!native)),
-        ("drag_drop", V::Bool(true)),
+        ("drag_drop", V::Bool(drag)),
         ("menus", V::Bool(true)),
         ("dialogs", V::Bool(dialogs)),
         ("accessibility", V::Bool(true)),
@@ -236,7 +236,7 @@ impl Virtual {
         use Operation::*;
         let arg = || args.get(1).ok_or(InvalidInput);
         match op {
-            Capabilities => return Ok(capabilities(false, true)),
+            Capabilities => return Ok(capabilities(false, true, true)),
             Monitors => {
                 return Ok(V::List(vec![record([
                     ("name", V::String("Virtual".into())),

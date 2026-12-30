@@ -167,7 +167,7 @@ struct State {
 impl Drop for State {
     fn drop(&mut self) {
         for (_, session) in self.sessions.get_mut().unwrap().drain() {
-            session.close();
+            let _ = session.revoke();
         }
     }
 }
@@ -221,8 +221,22 @@ impl Service {
     pub fn close_owner(&self, owner: u64) {
         let session = self.0.sessions.lock().unwrap().remove(&owner);
         if let Some(session) = session {
-            session.close();
+            let _ = session.revoke();
         }
+    }
+    /// Explicit scope cleanup waits for desktop acknowledgement without
+    /// occupying a runtime worker. Drop and cancellation just enqueue revocation.
+    pub async fn finish_owner(&self, owner: u64) -> Result<(), Error> {
+        let session = self.0.sessions.lock().unwrap().remove(&owner);
+        if let Some(session) = session
+            && let Some(wait) = session.revoke()?
+        {
+            tokio::time::timeout(std::time::Duration::from_secs(2), wait)
+                .await
+                .map_err(|_| Error::Platform)?
+                .map_err(|_| Error::Platform)?;
+        }
+        Ok(())
     }
     pub async fn call(
         &self,
@@ -306,7 +320,7 @@ impl Service {
             if endpoint != app.key {
                 return Err(Error::WrongOwner);
             }
-            self.close_owner(owner);
+            self.finish_owner(owner).await?;
             return Ok(V::Unit);
         }
         app.request(op, endpoint, args).await

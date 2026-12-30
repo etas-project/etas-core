@@ -102,6 +102,7 @@ enum State {
 }
 
 struct Canvas {
+    text: text::FrameText,
     target: Pixmap,
     transform: Transform,
     clip: Option<Mask>,
@@ -116,7 +117,7 @@ impl Canvas {
         Ok(())
     }
 
-    fn op(&mut self, op: &V, resources: &Resources) -> Result<(), Error> {
+    fn op(&mut self, op: &V, resources: &mut Resources) -> Result<(), Error> {
         if self.stack.len() >= 256 && op.case()?.0 != "Pop" {
             return Err(LimitExceeded);
         }
@@ -202,7 +203,9 @@ impl Canvas {
             )?,
             ("DrawText", [layout, at]) => {
                 let p = point(at)?;
-                resources.text.draw(layout, p, &mut self.target, t, clip)?;
+                resources
+                    .text
+                    .draw(&mut self.text, layout, p, &mut self.target, t, clip)?;
             }
             ("PushTransform", [matrix]) => {
                 let n = |field| matrix.field(field)?.number();
@@ -326,7 +329,16 @@ impl Resources {
         let target = Pixmap::new(w, h).ok_or(LimitExceeded)?;
         // Staging is private. No window or previous buffer is touched unless
         // every command, handle, stack operation and allocation succeeds.
+        let mut text = text::FrameText::default();
+        for op in ops {
+            if let V::Variant { name, fields } = op
+                && name == "DrawText"
+            {
+                text.track(fields.first().ok_or(InvalidInput)?)?;
+            }
+        }
         let mut canvas = Canvas {
+            text,
             available: FRAME_BYTES - target.data().len(),
             target,
             clip: None,

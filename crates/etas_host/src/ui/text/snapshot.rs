@@ -19,7 +19,7 @@ pub(super) struct Snapshot {
     // The two sides of a logical boundary may land on different lines
     // or opposite sides of a bidirectional run.
     carets: BTreeMap<usize, [Option<(f32, f32, f32)>; 2]>,
-    physical: Vec<PhysicalGlyph>,
+    pub(super) physical: Vec<PhysicalGlyph>,
 }
 
 fn range(start: usize, end: usize) -> V {
@@ -164,16 +164,16 @@ impl Snapshot {
     }
 
     pub(super) fn rasterize(
-        &self,
+        physical: &[PhysicalGlyph],
         system: &mut FontSystem,
         rgba: [u8; 4],
-        budget: usize,
+        reserve: impl FnOnce(usize) -> Result<(), Error>,
     ) -> Result<Bitmap, Error> {
         let mut cache = SwashCache::new();
         let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         let mut scratch = 0;
         let mut work = 0u64;
-        for glyph in &self.physical {
+        for glyph in physical {
             let fresh = !cache.image_cache.contains_key(&glyph.cache_key);
             let Some(image) = cache.get_image(system, glyph.cache_key) else {
                 continue;
@@ -201,12 +201,13 @@ impl Snapshot {
         }
         let w = (right - left) as u32;
         let h = (bottom - top) as u32;
-        if w > 16384 || h > 16384 || u64::from(w) * u64::from(h) * 4 > budget as u64 {
+        if w > 16384 || h > 16384 {
             return Err(Error::LimitExceeded);
         }
+        reserve(w as usize * h as usize * 4)?;
         let mut pixels = Pixmap::new(w, h).ok_or(Error::LimitExceeded)?;
         let base = Color::rgb(rgba[0], rgba[1], rgba[2]);
-        for glyph in &self.physical {
+        for glyph in physical {
             cache.with_pixels(system, glyph.cache_key, base, |x, y, color| {
                 let alpha = u32::from(color.a()) * u32::from(rgba[3]) / 255;
                 if alpha == 0 {

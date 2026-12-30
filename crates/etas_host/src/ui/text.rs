@@ -1,7 +1,10 @@
-//! App-local font identities and immutable layout snapshots. All shaping,
-//! fallback and glyph rasterization happen once, in the layout operation.
+//! App-local font identities and immutable layout snapshots. Shape at layout time,
+//! lease derived bitmaps only while a submitted frame references them.
 use super::{Error, V, Value, id, record, render};
-use cosmic_text::{Attrs, AttrsOwned, Buffer, Family, FontSystem, Metrics, Shaping, Wrap, fontdb};
+use cosmic_text::{
+    Attrs, AttrsList, AttrsOwned, Buffer, BufferLine, Family, FontSystem, LineEnding, Metrics,
+    PhysicalGlyph, Shaping, Wrap, fontdb,
+};
 use etas_builtin::text::unicode::next_grapheme_boundary;
 use std::{collections::HashMap, sync::Arc};
 use tiny_skia::{FilterQuality, Mask, Pixmap, PixmapPaint, Point, Transform};
@@ -17,9 +20,59 @@ pub(super) struct Fonts {
     system: Option<Box<FontSystem>>,
     handles: HashMap<fontdb::ID, u64>,
     faces: HashMap<u64, fontdb::ID>,
-    layouts: HashMap<u64, Bitmap>,
+    // Endpoint IDs can be copied freely by guests. Keep the immutable
+    // drawing instructions, never a permanent pixel allocation per ID.
+    requests: HashMap<LayoutKey, u64>,
+    layouts: HashMap<u64, (Box<[PhysicalGlyph]>, [u8; 4])>,
+    recent: Option<(u64, V)>,
     loaded: usize,
-    raster: usize,
+    retained: usize,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct LayoutKey {
+    text: Box<str>,
+    faces: Box<[fontdb::ID]>,
+    direction: Box<str>,
+    size: u32,
+    height: u32,
+    width: Option<u32>,
+    wrap: bool,
+    color: [u8; 4],
+}
+
+impl LayoutKey {
+    fn bytes(&self) -> usize {
+        std::mem::size_of_val(&*self.faces) + self.text.len() + self.direction.len()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct FrameText {
+    remaining: HashMap<u64, usize>,
+    bitmaps: HashMap<u64, Bitmap>,
+    bytes: usize,
+}
+
+impl FrameText {
+    pub(super) fn track(&mut self, layout: &V) -> Result<(), Error> {
+        *self.remaining.entry(layout.endpoint()?).or_default() += 1;
+        Ok(())
+    }
+
+    fn reserve(&mut self, size: usize, available: usize) -> Result<(), Error> {
+        if size > available {
+            return Err(Error::LimitExceeded);
+        }
+        // Only evict regenerable pixels. Pending references and guest
+        // aliases retain their endpoint and exact original glyph placement.
+        if self.bytes + size > available {
+            self.bitmaps.clear();
+            self.bytes = 0;
+        }
+        self.bytes += size;
+        Ok(())
+    }
 }
 
 fn font_value(
@@ -73,6 +126,10 @@ impl Fonts {
             .load_font_source(fontdb::Source::Binary(Arc::new(data.clone())));
         let &first = loaded.first().ok_or(Error::InvalidInput)?;
         self.loaded += data.len();
+        // Loading a face can change fallback, but cannot invalidate existing layouts.
+        self.retained -= self.requests.keys().map(LayoutKey::bytes).sum::<usize>();
+        self.requests.clear();
+        self.recent = None;
         font_value(system, &mut self.handles, &mut self.faces, first)
     }
 
@@ -100,7 +157,6 @@ impl Fonts {
             || size > 512.
             || height > 8192.
             || width.is_some_and(|w| w > 65536.)
-            || self.layouts.len() >= 65536
         {
             return Err(Error::LimitExceeded);
         }
@@ -113,16 +169,39 @@ impl Fonts {
                     .ok_or(Error::WrongOwner)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let direction = constraints.field("direction")?;
+        let (name, []) = direction.case()? else {
+            return Err(Error::InvalidInput);
+        };
+        let request = LayoutKey {
+            text: text.into(),
+            faces: faces.into_boxed_slice(),
+            direction: name.into(),
+            size: size.to_bits(),
+            height: height.to_bits(),
+            width: width.map(f32::to_bits),
+            wrap,
+            color,
+        };
+        let existing = self.requests.get(&request).copied();
+        if let Some((id, value)) = &self.recent
+            && Some(*id) == existing
+        {
+            return Ok(value.clone());
+        }
+        if existing.is_none() && self.layouts.len() >= 65536 {
+            return Err(Error::LimitExceeded);
+        }
         let system = self
             .system
             .get_or_insert_with(|| Box::new(FontSystem::new()));
         if system.db().faces().next().is_none() {
             return Err(Error::Unsupported);
         }
-        let source = Input::new(text, constraints.field("direction")?)?;
+        let source = Input::new(text, direction)?;
         let mut buffer = Buffer::new(system, Metrics::new(size, height));
         {
-            let spans = source.styles(system, &faces)?;
+            let spans = source.styles(system, &request.faces)?;
             let mut writer = buffer.borrow_with(system);
             writer.set_size(width, None);
             writer.set_wrap(if wrap { Wrap::WordOrGlyph } else { Wrap::None });
@@ -134,7 +213,17 @@ impl Fonts {
                 Shaping::Advanced,
                 None,
             );
-            writer.shape_until_scroll(false);
+        }
+        // Rich text shaping omits the last empty paragraph. Give it a real
+        // shaped line, with the same metrics and offsets as interior lines.
+        if source.shaped.ends_with('\n') && buffer.lines.len() < source.starts.len() {
+            buffer.lines.push(BufferLine::new(
+                "",
+                LineEnding::None,
+                AttrsList::new(&Attrs::new()),
+                Shaping::Advanced,
+            ));
+            buffer.shape_until_scroll(system, false);
         }
         let mut snapshot = Snapshot::default();
         for run in buffer.layout_runs() {
@@ -142,25 +231,47 @@ impl Fonts {
                 font_value(system, &mut self.handles, &mut self.faces, face)
             })?;
         }
-        let bitmap = snapshot.rasterize(system, color, RASTER_BYTES - self.raster)?;
-        self.raster += bitmap.pixels.data().len();
-        let key = id();
-        self.layouts.insert(key, bitmap);
-        Ok(snapshot.value(key))
+        let key = if let Some(key) = existing {
+            key
+        } else {
+            let physical = std::mem::take(&mut snapshot.physical).into_boxed_slice();
+            let bytes = std::mem::size_of_val(&*physical) + request.bytes();
+            if self.retained + bytes > RASTER_BYTES {
+                return Err(Error::LimitExceeded);
+            }
+            self.retained += bytes;
+            let key = id();
+            self.layouts.insert(key, (physical, color));
+            self.requests.insert(request, key);
+            key
+        };
+        let value = snapshot.value(key);
+        // Avoid holding a second deep copy of large query results.
+        if text.len() <= 256 {
+            self.recent = Some((key, value.clone()));
+        }
+        Ok(value)
     }
 
     pub(super) fn draw(
-        &self,
+        &mut self,
+        frame: &mut FrameText,
         handle: &V,
         at: Point,
         target: &mut Pixmap,
         transform: Transform,
         clip: Option<&Mask>,
     ) -> Result<(), Error> {
-        let layout = self
-            .layouts
-            .get(&handle.endpoint()?)
-            .ok_or(Error::WrongOwner)?;
+        let key = handle.endpoint()?;
+        let (glyphs, color) = self.layouts.get(&key).ok_or(Error::WrongOwner)?;
+        if !frame.bitmaps.contains_key(&key) {
+            let system = self.system.as_deref_mut().ok_or(Error::WrongOwner)?;
+            let bitmap = Snapshot::rasterize(glyphs, system, *color, |size| {
+                frame.reserve(size, RASTER_BYTES - self.retained)
+            })?;
+            frame.bitmaps.insert(key, bitmap);
+        }
+        let layout = &frame.bitmaps[&key];
         let transform =
             transform.pre_translate(at.x + layout.left as f32, at.y + layout.top as f32);
         if !transform.is_finite() {
@@ -177,6 +288,12 @@ impl Fonts {
             transform,
             clip,
         );
+        let uses = frame.remaining.get_mut(&key).ok_or(Error::InvalidInput)?;
+        *uses -= 1;
+        if *uses == 0 {
+            frame.bytes -= layout.pixels.data().len();
+            frame.bitmaps.remove(&key);
+        }
         Ok(())
     }
 }

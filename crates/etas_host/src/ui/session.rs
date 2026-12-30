@@ -40,8 +40,8 @@ impl Options {
         }
         let min = v.field("min")?.option()?.map(extent).transpose()?;
         let max = v.field("max")?.option()?.map(extent).transpose()?;
-        if let (Some((a, b)), Some((x, y))) = (min, max)
-            && (a > x || b > y)
+        if min.is_some_and(|(x, y)| width < x || height < y)
+            || max.is_some_and(|(x, y)| width > x || height > y)
         {
             return Err(InvalidInput);
         }
@@ -57,11 +57,9 @@ impl Options {
         })
     }
     fn metrics(&self) -> Metrics {
-        let (minx, miny) = self.min.unwrap_or((1., 1.));
-        let (maxx, maxy) = self.max.unwrap_or((8192., 8192.));
         Metrics {
-            width: self.width.clamp(minx, maxx).round().max(1.) as u32,
-            height: self.height.clamp(miny, maxy).round().max(1.) as u32,
+            width: self.width.round().max(1.) as u32,
+            height: self.height.round().max(1.) as u32,
             scale: 1.,
         }
     }
@@ -117,12 +115,13 @@ impl Session {
             ("wake", record([("endpoint", V::UInt(self.waker.into()))])),
         ])
     }
-    pub fn close(&self) {
+    pub fn revoke(&self) -> Result<Option<tokio::sync::oneshot::Receiver<()>>, Error> {
         self.mailbox.close();
         #[cfg(all(feature = "desktop", target_os = "linux"))]
         if let Some(port) = &self.desktop {
-            port.close(self.key)
+            return port.close(self.key).map(Some);
         }
+        Ok(None)
     }
     pub fn wake(&self) -> Result<(), Error> {
         self.mailbox.send(None, "Wake", None)

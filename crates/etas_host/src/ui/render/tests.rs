@@ -121,10 +121,12 @@ fn mixed_direction_layout_retains_utf8_carets_and_draws_snapshot() -> Result<(),
         ("direction", empty("Rtl")),
     ]);
     let text = "a\u{301} 中文 👩‍💻\nabc אבג";
-    let layout = app.call(
-        Operation::LayoutText,
-        &[V::Unit, V::String(text.into()), style, constraints],
-    )?;
+    let mut request = [V::Unit, V::String(text.into()), style, constraints];
+    let layout = app.call(Operation::LayoutText, &request)?;
+    assert_eq!(
+        layout.endpoint()?,
+        app.call(Operation::LayoutText, &request)?.endpoint()?
+    );
     assert_eq!(layout.field("rows")?.list()?.len(), 2);
     let stops = layout
         .field("carets")?
@@ -139,10 +141,19 @@ fn mixed_direction_layout_retains_utf8_carets_and_draws_snapshot() -> Result<(),
     let content = frame(
         240,
         60,
-        vec![variant("DrawText", vec![layout, point(0., 0.)])],
+        vec![variant(
+            "DrawText",
+            vec![
+                record([("endpoint", layout.field("endpoint")?.clone())]),
+                point(0., 0.),
+            ],
+        )],
     );
     let first = app.present(&content, (240, 60), 1.)?;
     assert!(first.iter().any(|&p| p != 0));
+    // A pending frame only needs the endpoint, even after later layouts.
+    request[1] = V::String("new text".into());
+    app.call(Operation::LayoutText, &request)?;
     assert_eq!(first, app.present(&content, (240, 60), 1.)?);
     Ok(())
 }

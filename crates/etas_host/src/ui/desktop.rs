@@ -20,7 +20,10 @@ use winit::{
     dpi::LogicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
-    platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11},
+    platform::{
+        wayland::EventLoopBuilderExtWayland,
+        x11::{ActiveEventLoopExtX11, EventLoopBuilderExtX11},
+    },
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowId},
 };
@@ -134,20 +137,17 @@ impl Port {
             .map_err(|_| Closed)?;
         rx.await.map_err(|_| Closed)?
     }
-    pub fn close(&self, owner: u64) {
-        // Revocation must be able to overtake a saturated admission budget.
-        let (done, wait) = mpsc::sync_channel(1);
-        if self
-            .proxy
+    pub fn close(&self, owner: u64) -> Result<oneshot::Receiver<()>, Error> {
+        // Revocation bypasses admission and still runs if the waiter is cancelled.
+        let (done, wait) = oneshot::channel();
+        self.proxy
             .send_event(Box::new(move |_, p| {
                 p.windows.retain(|_, view| view.owner != owner);
                 p.index.retain(|_, k| p.windows.contains_key(k));
                 let _ = done.send(());
             }))
-            .is_ok()
-        {
-            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
-        }
+            .map_err(|_| Platform)?;
+        Ok(wait)
     }
     pub async fn open(
         &self,
@@ -254,8 +254,21 @@ impl Port {
     pub async fn request(&self, op: Operation, key: u64, args: Vec<V>) -> Result<V, Error> {
         use Operation::*;
         if op == Capabilities {
+            // XDND is only implemented on X11. Account for failed target
+            // registration on windows belonging to this application, too.
+            let drag = self
+                .command(move |ev, pump| {
+                    Ok(ev.is_x11()
+                        && pump
+                            .windows
+                            .values()
+                            .filter(|view| view.owner == key)
+                            .all(|view| view.drag.is_some()))
+                })
+                .await?;
             return Ok(platform::capabilities(
                 true,
+                drag,
                 portal::dialogs_available().await,
             ));
         }
