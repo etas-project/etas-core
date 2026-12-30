@@ -54,6 +54,7 @@ pub(super) struct FrameText<'a> {
     // The first use can provide the drawing for every occurrence of a slot,
     // including re-rasterization after dropping a bitmap under pressure.
     layouts: HashMap<u64, (&'a V, usize)>,
+    eviction_cursor: usize,
     bitmaps: HashMap<u64, Bitmap>,
     bytes: usize,
 }
@@ -316,7 +317,9 @@ impl Fonts {
             })?;
             if let Some(drawing) = restored {
                 self.drawings
-                    .admit(key, drawing, |slot| frame.layouts.contains_key(&slot));
+                    .admit(key, drawing, &mut frame.eviction_cursor, |slot| {
+                        frame.layouts.contains_key(&slot)
+                    });
             }
             frame.bitmaps.insert(key, bitmap);
         }
