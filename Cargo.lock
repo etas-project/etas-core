@@ -3,9 +3,14 @@
 version = 4
 
 [[package]]
+name = "abc-device-protocol"
+version = "0.1.1"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
+
+[[package]]
 name = "abc-engine"
-version = "0.18.0"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+version = "0.19.0-alpha.1"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
  "abc-isa",
  "abc-verify",
@@ -15,8 +20,8 @@ dependencies = [
 
 [[package]]
 name = "abc-format"
-version = "0.18.0"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+version = "0.19.0-alpha.1"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
  "abc-isa",
  "ring",
@@ -27,16 +32,17 @@ dependencies = [
 [[package]]
 name = "abc-graphics"
 version = "0.1.1"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
+ "abc-device-protocol",
  "abc-ui-protocol",
  "cosmic-text",
 ]
 
 [[package]]
 name = "abc-isa"
-version = "0.18.0"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+version = "0.19.0-alpha.1"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
  "serde",
  "toml",
@@ -44,8 +50,8 @@ dependencies = [
 
 [[package]]
 name = "abc-runtime"
-version = "0.18.0"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+version = "0.19.0-alpha.1"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
  "abc-engine",
  "abc-format",
@@ -59,8 +65,9 @@ dependencies = [
 [[package]]
 name = "abc-ui"
 version = "0.1.1"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
+ "abc-device-protocol",
  "abc-format",
  "abc-runtime",
  "abc-ui-protocol",
@@ -69,7 +76,7 @@ dependencies = [
 [[package]]
 name = "abc-ui-platform"
 version = "0.1.1"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
  "abc-graphics",
  "abc-ui",
@@ -86,12 +93,15 @@ dependencies = [
 [[package]]
 name = "abc-ui-protocol"
 version = "0.1.1"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
+dependencies = [
+ "abc-device-protocol",
+]
 
 [[package]]
 name = "abc-verify"
-version = "0.18.0"
-source = "git+https://github.com/hrtan99/agent-runtime.git#29abd11fd6a1a0a142233775b3f5309a1e07c725"
+version = "0.19.0-alpha.1"
+source = "git+https://github.com/hrtan99/agent-runtime.git#c04d3f6aadaf2116278e57050139d9f0b0bd215c"
 dependencies = [
  "abc-format",
  "abc-isa",
